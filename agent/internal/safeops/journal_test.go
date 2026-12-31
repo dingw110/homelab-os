@@ -172,3 +172,23 @@ func TestPersistentRecoveryLimit(t *testing.T) {
 		t.Fatal("lost original")
 	}
 }
+
+func TestReadOnlyNikkiUndo(t *testing.T) {
+	s, f, now := fixture(t)
+	s.Config["nikki"] = f
+	s.ProxyWritable = func() bool { return false }
+	s.Restore = func(Service) error { t.Fatal("unexpected restart"); return nil }
+	id, err := s.Apply(Service{Name: "nikki"}, []byte("original"), []byte("candidate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, undo := range []string{id, ""} {
+		*now += Window + time.Second
+		if err := s.Recover(undo); !errors.Is(err, ErrProxyLocked) {
+			t.Fatal(err)
+		}
+		if b, err := os.ReadFile(f); err != nil || string(b) != "candidate" || !s.HasPending() {
+			t.Fatal(err, string(b))
+		}
+	}
+}

@@ -135,7 +135,20 @@ func TestWANVirtualLinkAndCounterReset(t *testing.T) {
 	wan.Up = true
 	wan.Device = "eth1"
 	sample(22, 60, "unknown")
-	if a.readPorts()[0].Status != "down" {
-		t.Fatal("physical port incorrectly inherited virtual state")
+	if a.readPorts()[0].Status != "up" {
+		t.Fatal("unknown WAN operstate ignored netifd")
+	}
+}
+
+func TestModemWANUnknownOperstate(t *testing.T) {
+	a := &Agent{rates: agentRateState{prevPortSamples: make(map[string]prevPortState)}}
+	wan := gw.WANStatus{Device: "usb0", L3Device: "wwan0", Up: true, Proto: "qmi"}
+	now := time.Now()
+	for i := 0; i < 2; i++ {
+		now = now.Add(time.Second)
+		applyPortReads(a, []rawPortRead{{name: "wwan0", sampleAt: now, state: "unknown", rxOK: true, txOK: true, rxB: uint64(i)}}, map[string]bool{"wwan0": true}, now, wan)
+	}
+	if p := a.readPorts()[0]; p.Status != "up" || !p.RatesValid || len(a.rates.wanRates) != 1 {
+		t.Fatal(p)
 	}
 }

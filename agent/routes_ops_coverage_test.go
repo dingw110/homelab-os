@@ -93,12 +93,15 @@ func TestRoutesOpsSystemServiceAndConfirm(t *testing.T) {
 		t.Fatalf("confirmed service stop: want 200, got %d (%s)", rec.Code, rec.Body.String())
 	}
 
-	// WAN reconnect confirmation enforcement + mocked exec + audit.
+	a.life.site = config.Default()
+	a.life.site.WANInterface = "USB"
+	if rec := doOpsJSONReq(mux, http.MethodPost, "/api/v1/system/wan-reconnect", "{}", client, ""); rec.Code != 403 {
+		t.Fatal(rec.Code)
+	}
+	a.life.site.WANReconnect = "ifup"
 	if rec := doOpsJSONReq(mux, http.MethodPost, "/api/v1/system/wan-reconnect", `{}`, client, ""); rec.Code != http.StatusPreconditionRequired {
 		t.Fatalf("unconfirmed wan-reconnect: want 428, got %d", rec.Code)
 	}
-	a.life.site = config.Default()
-	a.life.site.WANInterface = "USB"
 	wanTok := issueOpsConfirm(t, a, "wan-reconnect", "wan", client)
 	if rec := doOpsJSONReq(mux, http.MethodPost, "/api/v1/system/wan-reconnect", `{}`, client, wanTok); rec.Code != http.StatusOK {
 		t.Fatalf("confirmed wan-reconnect: want 200, got %d (%s)", rec.Code, rec.Body.String())
@@ -110,10 +113,11 @@ func TestRoutesOpsSystemServiceAndConfirm(t *testing.T) {
 		t.Fatal(rec.Code)
 	}
 	mu.Lock()
-	gotCalls := len(calls)
+	snapshot := append([][]string(nil), calls...)
+	gotCalls := len(snapshot)
 	mu.Unlock()
-	if gotCalls != 2 || len(calls[1]) != 2 || calls[1][0] != "ifup" || calls[1][1] != "USB" {
-		t.Fatalf("expected 2 mocked system calls, got %d: %+v", gotCalls, calls)
+	if gotCalls != 2 || len(snapshot[1]) != 2 || snapshot[1][0] != "ifup" || snapshot[1][1] != "USB" {
+		t.Fatalf("expected 2 mocked system calls, got %d: %+v", gotCalls, snapshot)
 	}
 
 	events := drainAudit(a)
@@ -123,7 +127,7 @@ func TestRoutesOpsSystemServiceAndConfirm(t *testing.T) {
 			sawSvc = true
 		}
 		if strings.Contains(ev.Summary, "执行 WAN 重新拨号") {
-			sawWan = true
+			sawWan = ev.Fields["interface"] == "USB"
 		}
 	}
 	if !sawSvc || !sawWan {

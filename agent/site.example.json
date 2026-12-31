@@ -1,8 +1,6 @@
 {
   "proxyReadOnly": true,
   "hostName": "HomeLab-Gateway",
-  "wanInterface": "USB",
-  "wan6Interface": "USB6",
   "routerLabel": "主路由本机",
   "gatewayIp": "192.0.2.1",
   "lanSubnet": "192.0.2.0/24",

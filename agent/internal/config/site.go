@@ -76,6 +76,11 @@ type RoomMapping struct {
 // SiteConfig holds all deployment-specific network, hardware, and room topology settings.
 // Loaded from <DataDir>/site.json; defaults are strictly neutral and fail-closed with zero private values.
 type SiteConfig struct {
+	WANReconnect     string                 `json:"wanReconnect,omitempty"`
+	ProxyDelayTest   string                 `json:"proxyDelayTest,omitempty"`
+	CronWrites       bool                   `json:"cronWrites,omitempty"`
+	MCPEnabled       bool                   `json:"mcpEnabled,omitempty"`
+	PublicIPLookup   bool                   `json:"publicIpLookup,omitempty"`
 	ProxyReadOnly    *bool                  `json:"proxyReadOnly,omitempty"`
 	WANInterface     string                 `json:"wanInterface,omitempty"`
 	WAN6Interface    string                 `json:"wan6Interface,omitempty"`
@@ -138,14 +143,11 @@ func (s *SiteConfig) IsCorrupt() bool {
 	return s != nil && s.Corrupt
 }
 
-// IsProxyReadOnly permits proxy writes only after an explicit opt-in.
-func (s *SiteConfig) IsProxyReadOnly() bool {
-	return s == nil || s.ProxyReadOnly == nil || *s.ProxyReadOnly
-}
-
 // Default returns a neutral SiteConfig containing no deployment-specific IPs, MACs, domains, or rooms.
 func Default() *SiteConfig {
 	s := &SiteConfig{
+		WANReconnect:   "off",
+		ProxyDelayTest: "off",
 		RouterLabel:    DefaultRouterLabel,
 		RescuePort:     DefaultRescuePort,
 		SpeedNodeLabel: DefaultSpeedNodeLabel,
@@ -196,6 +198,12 @@ func LoadFromFile(path string) (*SiteConfig, error) {
 		return nil, err
 	}
 	cfg.normalize()
+	if cfg.WANReconnect != "off" && cfg.WANReconnect != "ifup" {
+		return nil, fmt.Errorf("invalid wanReconnect")
+	}
+	if cfg.ProxyDelayTest != "off" && cfg.ProxyDelayTest != "leaf" {
+		return nil, fmt.Errorf("invalid proxyDelayTest")
+	}
 	if !ValidInterfaceName(cfg.WANInterface) {
 		return nil, fmt.Errorf("invalid wanInterface %q", cfg.WANInterface)
 	}
@@ -218,21 +226,9 @@ var interfaceName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,14}$`)
 
 func ValidInterfaceName(name string) bool { return interfaceName.MatchString(name) }
 
-func (s *SiteConfig) WANName() string {
-	if s == nil || s.WANInterface == "" {
-		return "wan"
-	}
-	return s.WANInterface
-}
-
-func (s *SiteConfig) MatchesWAN6(name string) bool {
-	if s == nil || s.WAN6Interface == "" {
-		return name == "wan6" || name == "wan_6"
-	}
-	return name == s.WAN6Interface
-}
-
 func (s *SiteConfig) normalize() {
+	s.WANInterface = strings.TrimSpace(s.WANInterface)
+	s.WAN6Interface = strings.TrimSpace(s.WAN6Interface)
 	s.WANInterface = s.WANName()
 	s.HostName = strings.TrimSpace(s.HostName)
 	s.RouterLabel = strings.TrimSpace(s.RouterLabel)
@@ -491,6 +487,7 @@ func (s *SiteConfig) LANBroadcastIPv4() string {
 	return bcast.String()
 }
 
+// A custom -listen address does not automatically allow its HTTP Host.
 // IsAllowedHost reports whether host (with or without port) is permitted to access the console.
 // When AllowedHosts/SpeedHosts/GatewayIP are empty (or config is corrupt), ONLY loopback
 // (localhost, 127.0.0.1, ::1) is permitted to prevent DNS rebinding.

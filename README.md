@@ -3,7 +3,7 @@
 本仓库是 [imetn/homelab-os](https://github.com/imetn/homelab-os) 的 fork。感谢原作者青年小哲 @qingnianxiaozhe 的开发与分享。
 
 - 支持自定义 WAN 和 WAN6 逻辑接口名，并严格校验名称。
-- Proxy 页面默认只读，保留状态查看与延迟测试。
+- `proxyReadOnly` 默认开启，用于防止误操作，不能作为安全边界。只读时默认禁止测延迟，可单独允许单节点测试。计划任务写入默认关闭，启用后可执行任意 root 命令。详见[站点配置](agent/SITE_CONFIG.md)。
 - 补充 Tailscale 监听参数说明，示例为 `-listen 100.x.y.z:4180`。
 - 增加 OpenWrt 本机 Wi-Fi 采集回退，支持 `iwinfo` 和 `iw`。
 

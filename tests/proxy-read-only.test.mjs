@@ -13,13 +13,14 @@ test("proxy actions require explicit writable telemetry before sending any reque
   t.mock.method(globalThis, "fetch", async (path) => {
     calls.push(path);
     return Response.json(path.startsWith("/api/v1/telemetry")
-      ? { mode: "live", timestamp: Date.now(), system: {}, proxyReadOnly: flag }
+      ? { mode: "live", timestamp: Date.now(), system: {}, proxyReadOnly: flag, proxyDelayTest: flag === true ? "leaf" : undefined }
       : { ok: true, rules: [] });
   });
   assert.equal(telemetryStore.getSnapshot().proxyReadOnly, true);
   for (flag of [true, false, undefined, "false"]) {
     await telemetryStore.refreshNow();
     assert.equal(telemetryStore.getSnapshot().proxyReadOnly, flag !== false);
+    assert.equal(telemetryStore.getSnapshot().proxyDelayTest, flag === true ? "leaf" : "off");
     calls.length = 0;
     if (flag === false) {
       assert.equal(await actions.sendLiveMihomoSelect("group", "next"), true);
@@ -31,18 +32,18 @@ test("proxy actions require explicit writable telemetry before sending any reque
       () => actions.sendLiveMihomoSelect("group", "next"),
       () => actions.closeLiveMihomoConnection(),
       () => actions.updateLiveMihomoRules(),
-      () => actions.sendLiveNikkiAction("restart"),
-      () => actions.saveLiveNikkiRules([]),
       () => actions.sendLiveServiceAction("nikki", "restart"),
-    ]) await assert.rejects(write, /只读/);
+    ]) assert.equal(await write(), false);
+    assert.deepEqual(await actions.sendLiveNikkiAction("restart"), { ok: false });
+    assert.deepEqual(await actions.saveLiveNikkiRules([]), { ok: false, status: 403, error: "代理处于只读模式" });
     assert.deepEqual(calls, []);
-    assert.equal(await actions.sendLiveMihomoDelay("group"), "done");
+    assert.equal(await actions.sendLiveMihomoDelay("group"), "failed");
     assert.equal((await actions.fetchLiveNikkiRules()).ok, true);
-    assert.deepEqual(calls, ["/api/v1/mihomo/delay", "/api/v1/nikki/rules"]);
+    assert.deepEqual(calls, ["/api/v1/nikki/rules"]);
   }
 });
 
-test("policy controls preserve delay tests and gate mode, rules and selection", async (t) => {
+test("policy controls gate delay tests, mode, rules and selection", async (t) => {
   const vite = await createServer({
     configFile: false, appType: "custom", optimizeDeps: { noDiscovery: true },
     esbuild: { jsx: "automatic" },
@@ -66,7 +67,7 @@ test("policy controls preserve delay tests and gate mode, rules and selection", 
     assert.equal(root.textContent.includes("只读"), proxyReadOnly);
     assert.equal(button("更新规则").disabled, proxyReadOnly);
     assert.equal(button("Next").disabled, proxyReadOnly);
-    assert.equal(button("本组测延迟").disabled, false);
-    assert.equal(button("全部测延迟").disabled, false);
+    assert.equal(button("本组测延迟").disabled, proxyReadOnly);
+    assert.equal(button("全部测延迟").disabled, proxyReadOnly);
   }
 });

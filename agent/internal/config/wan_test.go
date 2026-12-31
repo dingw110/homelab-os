@@ -17,16 +17,20 @@ func TestWANInterfaces(t *testing.T) {
 	}
 	for _, raw := range []string{`{}`, `{"wanInterface":"","wan6Interface":""}`} {
 		s, err := load(raw)
-		if err != nil || s.WANInterface != "wan" || !s.MatchesWAN6("wan6") || !s.MatchesWAN6("wan_6") {
+		if err != nil || s.WANInterface != "wan" || !s.MatchesWAN6("wan6") || !s.MatchesWAN6("wan_6") || s.MatchesWAN6("wanv6") {
 			t.Fatal(raw, err)
 		}
 	}
-	s, err := load(`{"wanInterface":"USB","wan6Interface":"USB_6.1-a"}`)
+	s, err := load(`{"wanInterface":" USB "}`)
+	if err != nil || !s.MatchesWAN6("USB6") || !s.MatchesWAN6("USB_6") || s.MatchesWAN6("wan6") {
+		t.Fatal(s, err)
+	}
+	s, err = load(`{"wanInterface":"USB","wan6Interface":" USB_6.1-a "}`)
 	if err != nil || s.WANName() != "USB" || !s.MatchesWAN6("USB_6.1-a") || s.MatchesWAN6("wan6") {
 		t.Fatal(err)
 	}
 	for _, field := range []string{"wanInterface", "wan6Interface"} {
-		for _, bad := range []string{"USB;id", "$(id)", "USB\nid", " USB", "a/b", "-a", "1234567890123456"} {
+		for _, bad := range []string{"USB;id", "$(id)", "USB\nid", "a/b", "-a", "1234567890123456"} {
 			if _, err := load(fmt.Sprintf(`{%q:%q}`, field, bad)); err == nil {
 				t.Errorf("accepted %s = %q", field, bad)
 			}

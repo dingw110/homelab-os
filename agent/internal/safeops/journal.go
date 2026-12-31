@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -28,10 +29,11 @@ const (
 )
 
 var (
-	ErrManual = errors.New("原配置已写回，服务恢复需人工检查")
-	ErrBusy   = errors.New("已有网络变更待处理")
-	ErrDrift  = errors.New("配置已在其他位置变更，未覆盖")
-	ErrStale  = errors.New("变更已过期或尚未完成校验")
+	ErrProxyLocked = errors.New("代理处于只读模式")
+	ErrManual      = errors.New("原配置已写回，服务恢复需人工检查")
+	ErrBusy        = errors.New("已有网络变更待处理")
+	ErrDrift       = errors.New("配置已在其他位置变更，未覆盖")
+	ErrStale       = errors.New("变更已过期或尚未完成校验")
 )
 
 type Service struct {
@@ -62,9 +64,10 @@ type Pending struct {
 	Ready     bool   `json:"ready"`
 }
 type Store struct {
-	Dir    string
-	Config map[string]string
-	Boot   string
+	ProxyWritable func() bool
+	Dir           string
+	Config        map[string]string
+	Boot          string
 	// Elapsed is monotonic since boot. NTP changes can't extend a window.
 	Elapsed func() time.Duration
 	Restore func(Service) error
@@ -241,6 +244,10 @@ func (s *Store) Recover(undo string) error {
 		}
 		if undo == "" && s.remaining(e) > 0 {
 			return nil
+		}
+		if e.Name == "nikki" && (s.ProxyWritable == nil || !s.ProxyWritable()) {
+			log.Print("proxyReadOnly: skipping Nikki undo, keeping journal")
+			return ErrProxyLocked
 		}
 		path := s.Config[e.Name]
 		cur, err := Read(path, MaxConfig)

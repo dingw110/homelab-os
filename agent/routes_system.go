@@ -187,13 +187,17 @@ func (h systemRoutes) handleWANReconnect(w http.ResponseWriter, r *http.Request)
 		writeAPIError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
 		return
 	}
+	site := a.siteConfig()
+	if site.WANReconnect != "ifup" {
+		writeAPIError(w, http.StatusForbidden, httpx.CodeForbidden, "WAN 重连已禁用")
+		return
+	}
 	if !a.confirmed(r, "wan-reconnect", "wan") {
 		writeAPIError(w, http.StatusPreconditionRequired, httpx.CodeConfirmRequired, "需要二次确认")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	site := a.siteConfig()
 	name := site.WANName()
 	if site.Corrupt || !config.ValidInterfaceName(name) {
 		writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "WAN 接口配置无效")
@@ -201,8 +205,9 @@ func (h systemRoutes) handleWANReconnect(w http.ResponseWriter, r *http.Request)
 	}
 	out, err := systemExecCombined(ctx, "ifup", name)
 	a.recordAudit("operation", "warn", "执行 WAN 重新拨号", map[string]string{
-		"ok":     strconv.FormatBool(err == nil),
-		"client": requestClientIP(r),
+		"interface": name,
+		"ok":        strconv.FormatBool(err == nil),
+		"client":    requestClientIP(r),
 	})
 	if err != nil {
 		log.Printf("system: wan reconnect failed: %v (output=%q)", err, strings.TrimSpace(string(out)))

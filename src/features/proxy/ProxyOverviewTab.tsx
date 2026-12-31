@@ -199,7 +199,7 @@ function ProxyOverviewRail({
           <span className="text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)]">{tr("核心节点延迟")}</span>
           <button
             type="button"
-            disabled={busyAction !== null}
+            disabled={snap.proxyReadOnly || busyAction !== null}
             onClick={() => void onRunDelayTest()}
             className="text-[length:var(--u5-fs-sm)] font-medium text-[var(--u5-blue)] hover:underline disabled:opacity-50"
           >

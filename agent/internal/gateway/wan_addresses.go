@@ -62,11 +62,12 @@ func ParseWANAssignment(raw []byte, session string, site *config.SiteConfig) WAN
 	if out.IP == "" {
 		return WANAssignment{}
 	}
+	bestPriority := 0
 	for _, nic := range status.Interfaces {
 		if !nic.Up || nic.L3Device != wan.L3Device {
 			continue
 		}
-		if site.MatchesWAN6(nic.Name) {
+		if priority := site.WAN6Priority(nic.Name); priority > 0 && priority >= bestPriority {
 			for _, pd := range nic.Prefixes {
 				if pd.Mask < 1 || pd.Mask > 128 || (pd.Valid != nil && *pd.Valid == 0) || (pd.Preferred != nil && *pd.Preferred == 0) {
 					continue
@@ -77,7 +78,8 @@ func ParseWANAssignment(raw []byte, session string, site *config.SiteConfig) WAN
 				}
 				prefix := netip.PrefixFrom(ip, pd.Mask).Masked().String()
 				// A stable choice while netifd reports two usable prefixes.
-				if out.Prefix == "" || prefix < out.Prefix {
+				if priority > bestPriority || prefix < out.Prefix {
+					bestPriority = priority
 					out.Prefix = prefix
 				}
 			}
@@ -313,7 +315,7 @@ func (j *WANJournal) Observe(now time.Time, e WANAssignment) (*model.WANAddressS
 	e.At = now.Unix()
 	prev := j.last
 	if prev.Session != "" {
-		e.Redial = (e.Protocol == "" || e.Protocol == "pppoe") && WANKey(e.Session) != prev.Session
+		e.Redial = isDialProtocol(e.Protocol) && WANKey(e.Session) != prev.Session
 		e.NewIP = WANKey(e.IP) != prev.IP
 		e.NewPrefix = e.Prefix != "" && prev.Prefix != "" && WANKey(e.Prefix) != prev.Prefix
 	}
@@ -413,4 +415,12 @@ func WatchWANAddresses(ctx context.Context, deps WatchWANDeps) {
 		case <-ticker.C:
 		}
 	}
+}
+
+func isDialProtocol(proto string) bool {
+	switch proto {
+	case "", "pppoe", "ppp", "qmi", "mbim", "ncm", "3g", "modem", "modemmanager", "gobinet", "quectel", "quectel-cm":
+		return true
+	}
+	return false
 }

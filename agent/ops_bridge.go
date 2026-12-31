@@ -196,7 +196,11 @@ func (a *Agent) oh() ops.Host {
 		LatestSum: ops.LatestSummaryFn(a.sub.traffic, func(tc *TrafficCollector) *traffic.LiveMihomoConnSummary { return tc.LatestSummary() }),
 		RSSFn:     mihomoRSS, SelFn: groupSelections, SnapDir: o.snapshotDir(), StageFn: o.stageConfig,
 		Config: ops.ConfigHooks{
-			InstalledRouter: configInstalledRouter, StoreFactory: configStoreFactory,
+			InstalledRouter: configInstalledRouter, StoreFactory: func() *safeops.Store {
+				s := configStoreFactory()
+				s.ProxyWritable = func() bool { return !a.siteConfig().IsProxyReadOnly() }
+				return s
+			},
 			GuardianAlive: configGuardianAlive, GuardianReload: configGuardianReload, GuardianVerify: configGuardianVerify,
 			UCIExecRun: configUCIExecRun, UCIExecOutput: configUCIExecOutput, VerifyTimeout: configVerifyTimeout, VerifyTick: configVerifyTick,
 			RecoverConfig: ar.recoverConfig, SetAuditOutcome: setAuditOutcome,
@@ -258,7 +262,9 @@ func (o opsBridge) nikkiPendingRollbackPath() string {
 	return ops.NikkiPendingRollbackPath(o.a.life.cfg.DataDir)
 }
 func (o opsBridge) waitMihomoHealthyDetached(d du) bool { return o.a.oh().MWait(d) }
-func (o opsBridge) recoverPendingNikkiRollback()        { o.a.oh().MRecover() }
+func (o opsBridge) recoverPendingNikkiRollback() {
+	o.a.oh().MRecover(o.a.siteConfig().IsProxyReadOnly())
+}
 func (o opsBridge) fetchMihomoRuleProvidersWithErr() ([]MihomoRuleProvider, error) {
 	return o.a.oh().MRulesErr()
 }

@@ -140,6 +140,7 @@ func TestDangerousOpsRequireConfirmAndAudit(t *testing.T) {
 	ms := newMockMihomoServer()
 	defer ms.srv.Close()
 	a := ms.newTestAgent(t)
+	a.life.site.WANReconnect = "ifup"
 	mux := http.NewServeMux()
 	(systemRoutes{a}).register(mux)
 	(nikkiRoutes{a}).register(mux)

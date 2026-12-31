@@ -146,6 +146,7 @@ export function activeAppsOf(snap: NetworkSnapshot): ActiveAppsSummary["apps"] |
 
 export interface LiveTelemetryPayload {
   proxyReadOnly?: boolean;
+  proxyDelayTest?: string;
   mode: "live";
   compact?: boolean;
   timestamp: number;
@@ -202,7 +203,7 @@ export interface LiveTelemetryPayload {
   };
   ports: Array<{
     id: string;
-    status: "up-2.5g" | "up-1g" | "down";
+    status: "up-2.5g" | "up-1g" | "up" | "down";
     speedMbps: number;
     duplex: string;
     rxMbps: number;
@@ -447,6 +448,7 @@ export function inferCountryCode(name: string): string {
 export function createLiveBaseSnapshot(): NetworkSnapshot {
   return {
     proxyReadOnly: true,
+    proxyDelayTest: "off",
     freshness: "connecting",
     flowsFreshness: undefined,
     tick: 0,

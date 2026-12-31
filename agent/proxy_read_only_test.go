@@ -70,7 +70,7 @@ func TestProxyReadOnly(t *testing.T) {
 				}
 				rec := request(method, path, body)
 				if tc.locked {
-					if rec.Code != 403 || !json.Valid(rec.Body.Bytes()) || !strings.Contains(rec.Body.String(), "read-only") {
+					if rec.Code != 403 || !json.Valid(rec.Body.Bytes()) || !strings.Contains(rec.Body.String(), "代理处于只读模式") {
 						t.Errorf("%s: %d %s", path, rec.Code, rec.Body)
 					}
 				} else if rec.Code == 403 || rec.Code == 404 || rec.Code == 405 {
@@ -105,6 +105,12 @@ func TestProxyReadOnly(t *testing.T) {
 					method = "POST"
 				}
 				rec := request(method, path, `{"group":"sample"}`)
+				if path == "mihomo/delay" && tc.locked {
+					if rec.Code != 403 {
+						t.Fatalf("locked delay: %d", rec.Code)
+					}
+					continue
+				}
 				var response struct {
 					Mode     string         `json:"mode"`
 					Delays   map[string]int `json:"delays"`

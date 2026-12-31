@@ -22,6 +22,7 @@ import (
 func TestMCPAndServicesHTTPBoundary(t *testing.T) {
 	dir := t.TempDir()
 	site := config.Default()
+	site.MCPEnabled = true
 	site.LANSubnet = "192.0.2.0/24"
 	site.GatewayIP = "192.0.2.1"
 	site.AllowedHosts = []string{"homelab.example", "speed.example"}
@@ -483,6 +484,7 @@ func TestAIOverviewPortsAndWANRateFreshness(t *testing.T) {
 func TestAllowedHostsEnforcedAcrossDevicesAndServices(t *testing.T) {
 	dir := t.TempDir()
 	site := config.Default()
+	site.MCPEnabled = true
 	site.LANSubnet = "192.0.2.0/24"
 	site.GatewayIP = "192.0.2.1"
 	site.AllowedHosts = []string{"homelab.example"}

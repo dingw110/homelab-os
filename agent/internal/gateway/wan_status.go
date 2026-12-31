@@ -23,7 +23,7 @@ type WANStatus struct {
 }
 
 func (s WANStatus) Port() string {
-	if s.Device != "" {
+	if s.Device != "" && (s.L3Device == "" || s.Proto == "pppoe") {
 		return s.Device
 	}
 	return s.L3Device

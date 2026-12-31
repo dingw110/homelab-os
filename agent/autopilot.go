@@ -81,5 +81,8 @@ func (a *Agent) releaseWANBandwidthSlot() {
 }
 
 func (a *Agent) resolveWanISP(wanIP string) (string, string, string) {
+	if !a.siteConfig().PublicIPLookup {
+		return "", "", ""
+	}
 	return autopilot.ResolveWanISP(a.life.ctx, a.life.cfg.DataDir, wanIP, &a.rates.mu, &a.rates.wanISPCache, &a.rates.wanISPAttempts)
 }

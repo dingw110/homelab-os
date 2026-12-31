@@ -189,6 +189,9 @@ const rescueHTML = `<!doctype html><html lang="{{t "zh-Hans" "en" "vi" "ja"}}"><
 
 // RescueHandler returns the HTTP handler for the local LAN TLS rescue page.
 func RescueHandler(s *safeops.Store, cfg RescueConfig) http.Handler {
+	if s != nil {
+		s.ProxyWritable = func() bool { return !cfg.site().IsProxyReadOnly() }
+	}
 	slots := make(chan struct{}, 4)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'")

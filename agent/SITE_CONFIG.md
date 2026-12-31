@@ -174,9 +174,17 @@ To reset a lost password, run `--init-auth` again. It writes a new file: everybo
 
 ## Hardware Limits
 
-- `proxyReadOnly` defaults to `true` when missing or null. Status, rules, and delay tests remain available. Only explicit `false` enables Mihomo and Nikki changes, autopilot automation, and proxy speed tests that switch policy groups. Restart the agent after changing this setting.
-- Set `wanInterface` to the netifd logical interface used for status and reconnect (for example, `"USB"` for a 5G modem). Missing or empty defaults to `"wan"`. Set `wan6Interface` to the logical interface reporting delegated prefixes (for example, `"USB6"`). Missing or empty accepts both `wan6` and `wan_6` on the same routed device. Both names are case-sensitive and must match `^[A-Za-z0-9_][A-Za-z0-9_.-]{0,14}$`. The firewall zone remains `wan`.
-- WAN telemetry reads `network.interface.<wanInterface>` from netifd. It uses `device` for port counters and `l3_device` for routed traffic and address tracking. LAN remains `br-lan`. The chassis drawing shows `eth0` to `eth5`.
+Restart the agent after changing these settings. Use [site.example.json](site.example.json) for ordinary routers with `wan`. For a modem reporting `USB` and `USBv6`, copy [site.example.5g.json](site.example.5g.json) instead. Both examples leave the following capabilities locked by default.
+
+- `proxyReadOnly` defaults to `true` even when null. It is a guard rail against accidental changes. It provides no security boundary. Only explicit `false` enables normal proxy mutations, group delay tests, autopilot automation and proxy speed tests.
+- `proxyDelayTest` defaults to `"off"` in read-only mode. `"leaf"` allows a single POST to `/api/v1/mihomo/delay` with `{"proxy":"Example Node"}`. The agent checks live adapter metadata and probes only recognized leaf types at `/proxies/<name>/delay`. Group and bulk tests remain forbidden. The overview’s group-based latency probe reports unavailable. Writable mode keeps the existing group and bulk behavior.
+- `wanReconnect` defaults to `"off"`. Only `"ifup"` permits a confirmed reconnect on the telemetry interface. This can disconnect remote access. The audit event includes the interface name.
+- `cronWrites` defaults to `false`. Enabling writes allows arbitrary root commands that can bypass proxy restrictions. Reading schedules remains available.
+- `mcpEnabled` defaults to `false` and blocks `/mcp` independently of authentication settings. Enabling it still requires the existing MCP authorization and creates no tokens.
+- `publicIpLookup` defaults to `false`. Enabling it allows the ISP resolver to send the public WAN IPv4 address to `ipwho.is` and potentially `rdap.apnic.net`.
+- Local Wi-Fi clients use `2.4g` and `5g`. The two-band client contract groups 6 GHz with 5 GHz for filters, MCP and SNR history. Radio telemetry retains the exact `6 GHz` label. Client data alone cannot distinguish the two high bands.
+- Set `wanInterface` to the netifd logical interface used for status and reconnect (for example, `"USB"` for a 5G modem). Missing or empty defaults to `"wan"`. Set `wan6Interface` to the logical interface reporting delegated prefixes (for example, `"USBv6"`). An explicit name selects only that interface. When omitted or empty, custom uplinks use the first interface with a usable delegated prefix on the same routed device, in order `<wanInterface>6`, `<wanInterface>_6`, then `<wanInterface>v6`. The default `wan` continues to accept only `wan6` and `wan_6` with equal priority. Both names are case-sensitive and must match `^[A-Za-z0-9_][A-Za-z0-9_.-]{0,14}$`. The firewall zone remains `wan`.
+- WAN telemetry reads `network.interface.<wanInterface>` from netifd. It uses `l3_device` for port counters, routed traffic and address tracking, except for PPPoE, which uses the physical `device` for port counters. If `l3_device` is empty, port counters fall back to `device`. LAN remains `br-lan`. The chassis drawing shows `eth0` to `eth5`.
 - Usage and SMART views expect the `driveRoots` keys `nvme` and `sata`.
 - Daily totals and schedules use Beijing time (UTC+8).
 
@@ -211,8 +219,8 @@ To reset a lost password, run `--init-auth` again. It writes a new file: everybo
 
 ## Local Wi-Fi
 
-With no entries in `apNodes`, the agent reads local AP radios and associated clients’ signal levels with `iwinfo`. If that executable is unavailable, it uses `iw dev` and per-interface station dumps. Configured Xiaomi and Deco sources retain their existing collection paths.
+With no entries in `apNodes`, the agent reads local AP radios and associated clients’ signal levels with `iwinfo`. If discovery fails or returns no APs, it uses `iw dev` and per-interface station dumps. Local and external AP collection cannot be combined. Any configured AP entry disables local polling. Floorplan walk tests require an external Xiaomi AP with SSH and a supported wireless interface. Configured Xiaomi and Deco sources retain their existing collection paths.
 
 ## Listen address
 
-The agent listens on loopback by default. To bind to the gateway’s Tailscale address, add `-listen 100.x.y.z:4180` to the agent startup command. Replace the placeholder with the local Tailscale address and ensure it is assigned before the agent starts. This is a command-line flag, separate from `site.json`.
+The agent listens on loopback by default. To bind to the gateway’s Tailscale address, add `-listen 100.x.y.z:4180` to the agent startup command. Replace the placeholder with the local Tailscale address and add it to `allowedHosts` in `site.json` (for example, `"allowedHosts": ["100.x.y.z"]`). Include any hostname used by the browser too, without a port, to avoid HTTP 403. The agent retries an unassigned listen address for up to 60 seconds before exiting. This is a command-line flag, separate from `site.json`.

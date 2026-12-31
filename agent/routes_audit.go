@@ -220,6 +220,8 @@ func safeopsRecovery(err error) (state, text, level string) {
 	switch {
 	case err == nil:
 		return "restored", "已还原", "warn"
+	case errors.Is(err, safeops.ErrProxyLocked):
+		return "blocked", safeops.ErrProxyLocked.Error(), "warn"
 	case errors.Is(err, safeops.ErrManual):
 		return "manual", "原配置已写回，服务恢复需人工检查", "critical"
 	case errors.Is(err, safeops.ErrDrift):

@@ -594,6 +594,7 @@ export function mergeLiveTelemetry(
   return {
     ...base,
     proxyReadOnly: live.proxyReadOnly !== false,
+    proxyDelayTest: live.proxyDelayTest === "leaf" ? "leaf" : "off",
     freshness: "live",
     flowsFreshness,
     activeApps: nextActiveApps,

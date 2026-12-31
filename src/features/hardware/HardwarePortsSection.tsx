@@ -140,7 +140,7 @@ export function HardwarePortsSection({
                       up ? "text-[var(--u5-ink)]" : "text-[var(--u5-ink-3)]"
                     }`}
                   >
-                    {p.status === "up-2.5g" ? "2.5G" : p.status === "up-1g" ? "1G" : tr("未连接##网口")}
+                    {p.status === "up-2.5g" ? "2.5G" : p.status === "up-1g" ? "1G" : p.status === "up" ? tr("已连接") : tr("未连接##网口")}
                   </span>
                 </button>
               );
@@ -170,7 +170,7 @@ export function HardwarePortsSection({
                         activePort.status !== "down" ? "text-[var(--u5-ink-2)]" : "text-[var(--u5-ink-3)]"
                       }`}
                     >
-                      {activePort.status === "up-2.5g" ? "2.5 GbE" : activePort.status === "up-1g" ? "GbE" : tr("未连接")}
+                      {activePort.status === "up-2.5g" ? "2.5 GbE" : activePort.status === "up-1g" ? "GbE" : activePort.status === "up" ? tr("已连接") : tr("未连接")}
                     </div>
                   </div>
                 </div>
@@ -323,7 +323,7 @@ export function PortLinkTableSection({
                   ) : p.status === "up-1g" ? (
                     <span className="text-[var(--u5-ink)]">1G Full</span>
                   ) : (
-                    <span className="text-[var(--u5-ink-3)]">{tr("未连接")}</span>
+                    <span className="text-[var(--u5-ink-3)]">{p.status === "up" ? tr("已连接") : tr("未连接")}</span>
                   )}
                 </td>
                 <td className="u5-mono text-right [&>span]:inline-block [&>span]:min-w-[4.5em]">

@@ -527,7 +527,7 @@ func TestAgentProbeHealthTargetMihomoGitHub(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		a := &Agent{life: agentLifecycle{cfg: Config{MihomoURL: srv.URL}, httpClient: srv.Client()}}
+		a := &Agent{life: agentLifecycle{site: writableProxySite(), cfg: Config{MihomoURL: srv.URL}, httpClient: srv.Client()}}
 		ms, state := (gatewayBridge{a}).probeHealthTarget(context.Background(), "github.com")
 		if state != pingOK || ms != 154 {
 			t.Fatalf("got (%v, %q), want (154, %q)", ms, state, pingOK)
@@ -550,7 +550,7 @@ func TestAgentProbeHealthTargetMihomoGitHub(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		a := &Agent{life: agentLifecycle{cfg: Config{MihomoURL: srv.URL}, httpClient: srv.Client()}}
+		a := &Agent{life: agentLifecycle{site: writableProxySite(), cfg: Config{MihomoURL: srv.URL}, httpClient: srv.Client()}}
 		ms, state := (gatewayBridge{a}).probeHealthTarget(context.Background(), "github.com")
 		if state != pingOK || ms != 142 || len(seen) != 2 {
 			t.Fatalf("got (%v, %q, seen=%v), want (142, ok, 2 calls)", ms, state, seen)
@@ -566,7 +566,7 @@ func TestAgentProbeHealthTargetMihomoGitHub(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		a := &Agent{life: agentLifecycle{cfg: Config{MihomoURL: srv.URL}, httpClient: srv.Client()}}
+		a := &Agent{life: agentLifecycle{site: writableProxySite(), cfg: Config{MihomoURL: srv.URL}, httpClient: srv.Client()}}
 		ms, state := (gatewayBridge{a}).probeHealthTarget(context.Background(), "github.com")
 		if state != pingTimeout || ms != 0 || calls != 1 {
 			t.Fatalf("got (%v, %q, calls=%d), want (0, timeout, 1)", ms, state, calls)

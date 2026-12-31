@@ -219,7 +219,7 @@ export interface EthernetPort {
   connectedTo?: string;
   zone: SecurityZoneId;
   vlanLabel: string;
-  status: "up-2.5g" | "up-1g" | "down" | "standby";
+  status: "up-2.5g" | "up-1g" | "up" | "down" | "standby";
   speedMbps: number;
   duplex: "Full" | "Half" | "--";
   rxMbps?: number;
@@ -439,6 +439,7 @@ export type SnapshotFreshness = "connecting" | "live" | "paused" | "stale";
 
 export interface NetworkSnapshot {
   proxyReadOnly: boolean;
+  proxyDelayTest: "off" | "leaf";
   freshness: SnapshotFreshness;
   flowsFreshness?: "live" | "stale";
   activeApps?: ActiveAppsSummary;

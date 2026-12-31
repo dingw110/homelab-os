@@ -15,7 +15,7 @@ func (a *Agent) rejectProxyWrite(w http.ResponseWriter) bool {
 	if !a.siteConfig().IsProxyReadOnly() {
 		return false
 	}
-	writeAPIError(w, http.StatusForbidden, httpx.CodeForbidden, "Proxy is read-only (proxyReadOnly)")
+	writeAPIError(w, http.StatusForbidden, httpx.CodeForbidden, "代理处于只读模式")
 	return true
 }
 
@@ -142,6 +142,28 @@ func (h proxyRoutes) handleMihomoDelay(w http.ResponseWriter, r *http.Request) {
 	a := h.a
 	if r.Method != http.MethodPost {
 		writeAPIError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
+		return
+	}
+	site := a.siteConfig()
+	if site.IsProxyReadOnly() {
+		var body map[string]string
+		if site.ProxyDelayTest != "leaf" {
+			a.rejectProxyWrite(w)
+			return
+		}
+		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
+		if err == nil && json.Unmarshal(raw, &body) == nil && len(body) == 1 {
+			name := body["proxy"]
+			if delay, allowed := a.probeLeaf(r.Context(), name); allowed {
+				delays := map[string]int{}
+				if delay > 0 {
+					delays[name] = delay
+				}
+				writeJSON(w, map[string]any{"ok": delay > 0, "delays": delays})
+				return
+			}
+		}
+		a.rejectProxyWrite(w)
 		return
 	}
 	group, ok := delayScope(io.LimitReader(r.Body, 4096))

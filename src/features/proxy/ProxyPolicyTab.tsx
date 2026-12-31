@@ -571,7 +571,7 @@ function PolicyDesktopView({
           </div>
           <button
             type="button"
-            disabled={busyAction !== null}
+            disabled={snap.proxyReadOnly || busyAction !== null}
             onClick={() => void onRunDelayTest()}
             title={tr("全部测延迟")}
             className="u5-btn u5-btn-secondary shrink-0"
@@ -712,7 +712,7 @@ function PolicyDesktopView({
                 <span className="u5-sec-title">{tr("候选节点 ({0})", activePolicyGroup.options.length)}</span>
                 <button
                   type="button"
-                  disabled={busyAction !== null}
+                  disabled={snap.proxyReadOnly || busyAction !== null}
                   onClick={() => void onRunDelayTest(activePolicyGroup.name)}
                   className="u5-btn u5-btn-secondary"
                 >
@@ -856,7 +856,7 @@ function PolicyMobileView({
           </button>
           <button
             type="button"
-            disabled={busyAction !== null}
+            disabled={snap.proxyReadOnly || busyAction !== null}
             onClick={() => void onRunDelayTest()}
             className="u5-btn u5-btn-primary shrink-0"
           >
@@ -955,7 +955,7 @@ function PolicyMobileView({
                       <span className="u5-mono truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("当前：{0}", leaf)}</span>
                       <button
                         type="button"
-                        disabled={busyAction !== null}
+                        disabled={snap.proxyReadOnly || busyAction !== null}
                         onClick={() => void onRunDelayTest(g.name)}
                         className="u5-btn u5-btn-secondary shrink-0"
                       >

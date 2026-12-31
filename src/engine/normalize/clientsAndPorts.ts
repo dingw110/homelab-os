@@ -366,7 +366,7 @@ export function normalizePorts(
     if (!lp || typeof lp !== "object" || typeof lp.id !== "string") continue;
     const idTrim = lp.id.trim();
     if (!idTrim) continue;
-    const status = lp.status === "up-2.5g" || lp.status === "up-1g" || lp.status === "down" ? lp.status : "down";
+    const status = lp.status === "up-2.5g" || lp.status === "up-1g" || lp.status === "up" || lp.status === "down" ? lp.status : "down";
     const peerName = status !== "down" ? inferPortPeer(idTrim) : undefined;
     const meta = defaultPortMeta(idTrim, peerName, wanOnline, lp.wan === true);
     const duplex = lp.duplex === "Full" || lp.duplex === "Half" ? lp.duplex : "--";

@@ -28,6 +28,7 @@ const BASE_SNAP = createLiveBaseSnapshot();
 
 const selectProxySlice = (s: TelemetryState) => ({
   proxyReadOnly: s.snap.proxyReadOnly,
+  proxyDelayTest: s.snap.proxyDelayTest,
   mihomo: s.snap.mihomo,
   proxyGroups: s.snap.proxyGroups,
   flows: s.snap.flows,

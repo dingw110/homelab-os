@@ -64,13 +64,17 @@ func WaitMihomoHealthyDetached(cfg MihomoClientConfig, timeout time.Duration) bo
 }
 
 // RecoverPendingNikkiRollback restores /etc/nikki/mixin.yaml if a previous agent process died mid-transaction.
-func RecoverPendingNikkiRollback(dataDir string, cfg MihomoClientConfig) {
+func RecoverPendingNikkiRollback(dataDir string, cfg MihomoClientConfig, readOnly bool) {
 	if dataDir == "" {
 		return
 	}
 	marker := NikkiPendingRollbackPath(dataDir)
 	origBytes, err := os.ReadFile(marker)
 	if err != nil || len(origBytes) == 0 {
+		return
+	}
+	if readOnly {
+		log.Print("proxyReadOnly: skipping Nikki startup recovery, keeping marker")
 		return
 	}
 	log.Printf("detected unfinished Nikki rules transaction marker %s; restoring backup", marker)
