@@ -184,6 +184,7 @@ func (a *Agent) publishTelemetryLocked() {
 	radios := append([]RadioTelemetry(nil), a.wireless.cachedRadios...)
 	a.wireless.mu.Unlock()
 	snap := TelemetrySnapshot{
+		ProxyReadOnly:  a.siteConfig().IsProxyReadOnly(),
 		Mode:           "live",
 		Timestamp:      time.Now().UnixMilli(),
 		APNodes:        buildAPNodesTelemetry(a.siteConfig(), clients, ports, radios),

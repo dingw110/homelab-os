@@ -1,3 +1,4 @@
+import { useTelemetrySlice } from "../../store/telemetryStore";
 import { tr } from "../../i18n/index.ts";
 import React, { useEffect, useId, useRef, useState } from "react";
 import {
@@ -514,6 +515,7 @@ export function SpeedHeroSection({
   const isDone = !running && stage === "done";
   const isLivePhase = running && (stage === "down" || stage === "up");
   const activeRate = stage === "down" ? (liveDown ?? valueMbps) : stage === "up" ? (liveUp ?? valueMbps) : valueMbps;
+  const blocked = useTelemetrySlice((s) => s.snap.proxyReadOnly) && mode === "proxy";
   const smoothedActive = useSmoothedRate(activeRate, isLivePhase, `${mode}:${stage}`);
   const shownUp = isLivePhase && stage === "up" ? smoothedActive : liveUp;
   const shownDown = isLivePhase && stage === "down" ? smoothedActive : liveDown;
@@ -622,27 +624,27 @@ export function SpeedHeroSection({
         {isIdle ? (
           <button
             type="button"
-            onClick={onStart}
-            aria-label={tr("开始测速")}
+            disabled={blocked} onClick={onStart}
+            aria-label={tr("开始测速")} aria-description={blocked ? tr("代理只读") : undefined}
             className="u5-go-ring h-[168px] w-[168px] sm:h-[184px] sm:w-[184px]"
           >
             <span className="text-[length:var(--u5-fs-hero)] font-semibold leading-none tracking-[0.06em] text-[var(--u5-ink)] sm:text-[length:var(--u5-fs-hero-lg)]">
               GO
             </span>
-            <span className="mt-2 text-[length:var(--u5-fs-sm)] font-normal text-[var(--u5-ink-3)]">{tr("开始测速")}</span>
+            <span className="mt-2 text-[length:var(--u5-fs-sm)] font-normal text-[var(--u5-ink-3)]">{blocked ? tr("代理只读") : tr("开始测速")}</span>
           </button>
         ) : isDone ? (
           <div className="flex w-full flex-col items-center gap-5 sm:gap-6">
             <button
               type="button"
-              onClick={onStart}
-              aria-label={tr("开始测速")}
+              disabled={blocked} onClick={onStart}
+              aria-label={tr("开始测速")} aria-description={blocked ? tr("代理只读") : undefined}
               className="u5-go-ring u5-go-ring-sm h-[84px] w-[84px] shrink-0 sm:h-[92px] sm:w-[92px]"
             >
               <span className="text-[20px] font-semibold leading-none tracking-[0.06em] text-[var(--u5-ink)] sm:text-[22px]">
                 GO
               </span>
-              <span className="mt-1 text-[length:var(--u5-fs-xs)] font-normal text-[var(--u5-ink-3)]">{tr("再测")}</span>
+              <span className="mt-1 text-[length:var(--u5-fs-xs)] font-normal text-[var(--u5-ink-3)]">{blocked ? tr("代理只读") : tr("再测")}</span>
             </button>
 
             {hasCurveData ? (

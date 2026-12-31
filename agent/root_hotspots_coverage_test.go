@@ -83,6 +83,7 @@ func rhcNewAgent(t *testing.T, mihomoURL string) *Agent {
 	ctx, cancel := context.WithCancel(context.Background())
 	a := &Agent{
 		life: agentLifecycle{
+			site:       writableProxySite(),
 			cfg:        Config{DataDir: dir, StaticDir: staticDir, MihomoURL: mihomoURL, MihomoSecret: "lab-secret"},
 			ctx:        ctx,
 			cancel:     cancel,

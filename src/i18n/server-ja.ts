@@ -3,6 +3,7 @@
  * Go verbs and concatenated values stay as {0}, {1}, … matching the Chinese source keys.
  */
 export const SERVER_JA: Record<string, string> = {
+  "WAN 接口配置无效": "WAN インターフェースの設定が無効です",
   "鉴权配置文件缺失，管理功能已锁定": "認証設定ファイルがないため、管理機能を利用できません",
   "有线直连 (ETH)": "有線接続 (ETH)",
   "Tailscale 外网救援": "Tailscale リモート復旧",

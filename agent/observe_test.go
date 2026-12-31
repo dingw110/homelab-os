@@ -609,7 +609,7 @@ func TestObserveRoutes(t *testing.T) {
 	if rec := call("POST", "/api/v1/system/dns-rewrites", `{"action":"set","domain":"a.example.com","a":"192.0.2.9"}`); rec.Code != 503 {
 		t.Fatalf("rewrite write open off-router: %d %s", rec.Code, rec.Body)
 	}
-	if rec := call("POST", "/api/v1/nikki/dns-rewrites", ""); rec.Code != 503 {
+	if rec := call("POST", "/api/v1/nikki/dns-rewrites", ""); rec.Code != http.StatusForbidden {
 		t.Fatalf("mihomo sync open off-router: %d", rec.Code)
 	}
 	if rec := call("POST", "/api/v1/system/dns-rewrites", `{"action":"wipe"}`); rec.Code != 400 {

@@ -438,6 +438,7 @@ export interface ActiveAppsSummary {
 export type SnapshotFreshness = "connecting" | "live" | "paused" | "stale";
 
 export interface NetworkSnapshot {
+  proxyReadOnly: boolean;
   freshness: SnapshotFreshness;
   flowsFreshness?: "live" | "stale";
   activeApps?: ActiveAppsSummary;

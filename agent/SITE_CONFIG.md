@@ -174,7 +174,9 @@ To reset a lost password, run `--init-auth` again. It writes a new file: everybo
 
 ## Hardware Limits
 
-- WAN telemetry reads `network.interface.wan` from netifd. It uses `device` for port counters and `l3_device` for routed traffic and address tracking. LAN remains `br-lan`. The chassis drawing shows `eth0` to `eth5`.
+- `proxyReadOnly` defaults to `true` when missing or null. Status, rules, and delay tests remain available. Only explicit `false` enables Mihomo and Nikki changes, autopilot automation, and proxy speed tests that switch policy groups. Restart the agent after changing this setting.
+- Set `wanInterface` to the netifd logical interface used for status and reconnect (for example, `"USB"` for a 5G modem). Missing or empty defaults to `"wan"`. Set `wan6Interface` to the logical interface reporting delegated prefixes (for example, `"USB6"`). Missing or empty accepts both `wan6` and `wan_6` on the same routed device. Both names are case-sensitive and must match `^[A-Za-z0-9_][A-Za-z0-9_.-]{0,14}$`. The firewall zone remains `wan`.
+- WAN telemetry reads `network.interface.<wanInterface>` from netifd. It uses `device` for port counters and `l3_device` for routed traffic and address tracking. LAN remains `br-lan`. The chassis drawing shows `eth0` to `eth5`.
 - Usage and SMART views expect the `driveRoots` keys `nvme` and `sata`.
 - Daily totals and schedules use Beijing time (UTC+8).
 
@@ -206,3 +208,11 @@ To reset a lost password, run `--init-auth` again. It writes a new file: everybo
    cat /proc/$(pidof homelab-agent)/cgroup
    ```
 6. Ensure `site.json` is listed in `.gitignore` and never committed to git.
+
+## Local Wi-Fi
+
+With no entries in `apNodes`, the agent reads local AP radios and associated clients’ signal levels with `iwinfo`. If that executable is unavailable, it uses `iw dev` and per-interface station dumps. Configured Xiaomi and Deco sources retain their existing collection paths.
+
+## Listen address
+
+The agent listens on loopback by default. To bind to the gateway’s Tailscale address, add `-listen 100.x.y.z:4180` to the agent startup command. Replace the placeholder with the local Tailscale address and ensure it is assigned before the agent starts. This is a command-line flag, separate from `site.json`.

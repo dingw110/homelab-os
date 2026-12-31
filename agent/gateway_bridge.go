@@ -180,6 +180,7 @@ func (a *Agent) gwEnv() gw.Env {
 	a.mihomo.mu.Unlock()
 
 	return gw.Env{
+		Site: a.siteConfig(),
 		Clients: gw.ClientMaps{
 			Mu:        &a.clients.mu,
 			Aliases:   &a.clients.aliases,

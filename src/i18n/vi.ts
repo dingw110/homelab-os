@@ -1,5 +1,8 @@
 /** Văn bản giao diện tiếng Việt, khóa là bản gốc tiếng Trung truyền vào tr(). Nhóm theo file dùng chuỗi đó đầu tiên. */
 export const VI: Record<string, string> = {
+  "代理处于只读模式": "Proxy đang ở chế độ chỉ đọc",
+  "{0}（只读）": "{0} (chỉ đọc)",
+  "代理只读": "Chỉ đọc",
   // punctuation used to join texts
   "，": ", ",
   "：": ": ",

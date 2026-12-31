@@ -22,7 +22,7 @@ func TestWANStatusAndAssignment(t *testing.T) {
     {"interface":"wan6","up":true,"l3_device":%q,"ipv6-prefix":[{"address":"2001:db8:2::","mask":56}]},
     {"interface":"wan_6","up":true,"l3_device":"other","ipv6-prefix":[{"address":"2001:db8:1::","mask":56}]},
     {"interface":"lan","up":true,"l3_device":"br-lan","ipv4-address":[{"address":"192.0.2.1"}]},%s]}`, tc.l3, raw)
-			got := ParseWANAssignment([]byte(dump), "boot/2")
+			got := ParseWANAssignment([]byte(dump), "boot/2", nil)
 			if got.IP != wan.IPv4() || got.Prefix != "2001:db8:2::/56" {
 				t.Fatal(got)
 			}

@@ -145,6 +145,7 @@ export function activeAppsOf(snap: NetworkSnapshot): ActiveAppsSummary["apps"] |
 }
 
 export interface LiveTelemetryPayload {
+  proxyReadOnly?: boolean;
   mode: "live";
   compact?: boolean;
   timestamp: number;
@@ -445,6 +446,7 @@ export function inferCountryCode(name: string): string {
 
 export function createLiveBaseSnapshot(): NetworkSnapshot {
   return {
+    proxyReadOnly: true,
     freshness: "connecting",
     flowsFreshness: undefined,
     tick: 0,

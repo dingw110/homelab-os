@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"homelab-agent/internal/config"
 	"homelab-agent/internal/model"
 	"homelab-agent/internal/sysx"
 )
@@ -34,7 +35,7 @@ type WANAssignment struct {
 
 // ParseWANAssignment extracts the active WAN IPv4 and delegated IPv6 prefix from a netifd dump.
 // An interface address (including the WAN's own global IPv6 address) is not a delegated prefix.
-func ParseWANAssignment(raw []byte, session string) WANAssignment {
+func ParseWANAssignment(raw []byte, session string, site *config.SiteConfig) WANAssignment {
 	var status struct {
 		Interfaces []struct {
 			Name string `json:"interface"`
@@ -52,7 +53,7 @@ func ParseWANAssignment(raw []byte, session string) WANAssignment {
 	}
 	var wan WANStatus
 	for _, nic := range status.Interfaces {
-		if nic.Name == "wan" {
+		if nic.Name == site.WANName() {
 			wan = nic.WANStatus
 			break
 		}
@@ -65,8 +66,7 @@ func ParseWANAssignment(raw []byte, session string) WANAssignment {
 		if !nic.Up || nic.L3Device != wan.L3Device {
 			continue
 		}
-		switch nic.Name {
-		case "wan6", "wan_6":
+		if site.MatchesWAN6(nic.Name) {
 			for _, pd := range nic.Prefixes {
 				if pd.Mask < 1 || pd.Mask > 128 || (pd.Valid != nil && *pd.Valid == 0) || (pd.Preferred != nil && *pd.Preferred == 0) {
 					continue
@@ -86,8 +86,8 @@ func ParseWANAssignment(raw []byte, session string) WANAssignment {
 	return out
 }
 
-func readWANAssignment(ctx context.Context, boot string) WANAssignment {
-	wan := ReadWANStatus(ctx)
+func readWANAssignment(ctx context.Context, boot string, site *config.SiteConfig) WANAssignment {
+	wan := ReadWANStatus(ctx, site)
 	if boot == "" || wan.IPv4() == "" {
 		return WANAssignment{}
 	}
@@ -113,7 +113,7 @@ func readWANAssignment(ctx context.Context, boot string) WANAssignment {
 	if err != nil || live.Index != nic.Index || live.Flags&net.FlagUp == 0 {
 		return WANAssignment{}
 	}
-	assignment := ParseWANAssignment(raw, fmt.Sprintf("%s/%d", boot, nic.Index))
+	assignment := ParseWANAssignment(raw, fmt.Sprintf("%s/%d", boot, nic.Index), site)
 	if assignment.IP != wan.IPv4() {
 		return WANAssignment{}
 	}
@@ -361,6 +361,7 @@ func (j *WANJournal) Observe(now time.Time, e WANAssignment) (*model.WANAddressS
 
 // WatchWANDeps supplies runtime hooks for WatchWANAddresses.
 type WatchWANDeps struct {
+	Site            *config.SiteConfig
 	Dir             string
 	BootID          string
 	VolumeReady     func() bool
@@ -379,7 +380,7 @@ func WatchWANAddresses(ctx context.Context, deps WatchWANDeps) {
 	ticker := time.NewTicker(30 * time.Second)
 	defer ticker.Stop()
 	for {
-		state := readWANAssignment(ctx, deps.BootID)
+		state := readWANAssignment(ctx, deps.BootID, deps.Site)
 		if ctx.Err() != nil {
 			return
 		}

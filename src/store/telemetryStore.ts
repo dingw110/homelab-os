@@ -10,10 +10,10 @@ import { useCallback, useRef, useSyncExternalStore } from "react";
 import type { NetworkSnapshot, SnapshotFreshness } from "../types/network";
 import {
   createLiveBaseSnapshot,
-  fetchLiveTelemetry,
   mergeLiveTelemetry,
-} from "../engine/liveAdapter";
-import { pollVisible } from "../engine/visiblePolling";
+} from "../engine/telemetryNormalize.ts";
+import { fetchLiveTelemetry } from "../engine/api/telemetryApi.ts";
+import { pollVisible } from "../engine/visiblePolling.ts";
 
 export interface TelemetryState {
   snap: NetworkSnapshot;

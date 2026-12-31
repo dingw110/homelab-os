@@ -1,3 +1,4 @@
+import { useTelemetrySlice } from "../store/telemetryStore";
 import { tr } from "../i18n/index.ts";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import {
@@ -30,6 +31,7 @@ export function AutopilotCard({ variant = "default" }: { variant?: "default" | "
   const isSidebar = variant === "sidebar";
   const isFlat = variant === "flat";
   const [data, setData] = useState<AutopilotSnapshot | null>(null);
+  const readOnly = useTelemetrySlice((s) => s.snap.proxyReadOnly);
   const [busy, setBusy] = useState(false);
   useDeferPageUpdate(busy);
   const [expanded, setExpanded] = useState(isSidebar);
@@ -78,7 +80,7 @@ export function AutopilotCard({ variant = "default" }: { variant?: "default" | "
   }, [fetchStatus, liveRefresh]);
 
   const runMutation = async (url: string, body: Record<string, unknown>, failPrefix: string) => {
-    if (busy) return;
+    if (readOnly || busy) return;
     mutatingRef.current = true;
     pollAbortRef.current?.abort();
     setBusy(true);
@@ -97,7 +99,7 @@ export function AutopilotCard({ variant = "default" }: { variant?: "default" | "
   };
 
   const triggerProbe = async () => {
-    if (busy) return;
+    if (readOnly || busy) return;
     setBusy(true);
     setActionErr("");
     try {
@@ -166,7 +168,7 @@ export function AutopilotCard({ variant = "default" }: { variant?: "default" | "
             </div>
             <button
               type="button"
-              disabled={busy || data.probing}
+              disabled={readOnly || busy || data.probing}
               onClick={() => void triggerProbe()}
               title={probeSummaryTitle}
               className="u5-btn u5-btn-secondary shrink-0"
@@ -205,7 +207,7 @@ export function AutopilotCard({ variant = "default" }: { variant?: "default" | "
 
         {(isSidebar || expanded) && (
           <div className={isSidebar ? "flex items-center" : "flex w-full items-center justify-between gap-2 sm:w-auto sm:justify-end"}>
-            <div className={(busy ? "pointer-events-none opacity-60 " : "") + (isSidebar ? "w-full" : "")}>
+            <div inert={readOnly} className={(busy ? "pointer-events-none opacity-60 " : "") + (isSidebar ? "w-full" : "")}>
               <CapsuleSeg<AutopilotSnapshot["mode"]>
                 className={isSidebar ? "w-full [&>button]:flex-1" : "[&>button]:!px-3"}
                 value={data.mode}
@@ -216,7 +218,7 @@ export function AutopilotCard({ variant = "default" }: { variant?: "default" | "
             {!isSidebar && (
               <button
                 type="button"
-                disabled={busy || data.probing}
+                disabled={readOnly || busy || data.probing}
                 onClick={() => void triggerProbe()}
                 title={probeSummaryTitle}
                 className="u5-btn u5-btn-secondary shrink-0"
@@ -242,7 +244,7 @@ export function AutopilotCard({ variant = "default" }: { variant?: "default" | "
             lanes={data.lanes}
             mode={data.mode}
             variant={variant}
-            busy={busy}
+            busy={readOnly || busy}
             onToggleLock={toggleLock}
           />
           <AutopilotHostsGrid hosts={data.hosts} variant={variant} />

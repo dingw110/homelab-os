@@ -3,6 +3,7 @@
  * Go verbs and concatenated values are written as {0}, {1}, … in order of appearance.
  */
 export const SERVER_EN: Record<string, string> = {
+  "WAN 接口配置无效": "Invalid WAN interface configuration",
   "鉴权配置文件缺失，管理功能已锁定": "Auth config is missing. Management is locked.",
   "有线直连 (ETH)": "Wired (ETH)",
   "Tailscale 外网救援": "Tailscale remote rescue",

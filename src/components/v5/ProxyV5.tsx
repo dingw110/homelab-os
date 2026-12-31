@@ -27,6 +27,7 @@ interface ProxyV5Props {
 const BASE_SNAP = createLiveBaseSnapshot();
 
 const selectProxySlice = (s: TelemetryState) => ({
+  proxyReadOnly: s.snap.proxyReadOnly,
   mihomo: s.snap.mihomo,
   proxyGroups: s.snap.proxyGroups,
   flows: s.snap.flows,
@@ -105,7 +106,7 @@ export function ProxyV5({
           flowQuery={flowQuery}
           onFlowQueryChange={setFlowQuery}
           onSubTabChange={onSubTabChange}
-          onTerminateFlow={onTerminateFlow}
+          onTerminateFlow={snap.proxyReadOnly ? undefined : onTerminateFlow}
         />
       </div>
     );

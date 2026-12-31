@@ -124,7 +124,7 @@ function ProxyOverviewRail({
           </span>
         </div>
 
-        <SafeModePicker mode={snap.mihomo.mode} onConfirmMode={(next) => void onChangeMode(next)} />
+        <SafeModePicker readOnly={snap.proxyReadOnly} mode={snap.mihomo.mode} onConfirmMode={(next) => void onChangeMode(next)} />
 
         <div className="flex flex-col text-[length:var(--u5-fs-sm)]">
           <div className="flex items-center justify-between py-[3px]">

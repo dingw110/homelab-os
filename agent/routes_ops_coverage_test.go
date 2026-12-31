@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"homelab-agent/internal/config"
 	"homelab-agent/internal/safeops"
 	"net/http"
 	"net/http/httptest"
@@ -96,15 +97,22 @@ func TestRoutesOpsSystemServiceAndConfirm(t *testing.T) {
 	if rec := doOpsJSONReq(mux, http.MethodPost, "/api/v1/system/wan-reconnect", `{}`, client, ""); rec.Code != http.StatusPreconditionRequired {
 		t.Fatalf("unconfirmed wan-reconnect: want 428, got %d", rec.Code)
 	}
+	a.life.site = config.Default()
+	a.life.site.WANInterface = "USB"
 	wanTok := issueOpsConfirm(t, a, "wan-reconnect", "wan", client)
 	if rec := doOpsJSONReq(mux, http.MethodPost, "/api/v1/system/wan-reconnect", `{}`, client, wanTok); rec.Code != http.StatusOK {
 		t.Fatalf("confirmed wan-reconnect: want 200, got %d (%s)", rec.Code, rec.Body.String())
 	}
 
+	a.life.site.WANInterface = "USB;id"
+	wanTok = issueOpsConfirm(t, a, "wan-reconnect", "wan", client)
+	if rec := doOpsJSONReq(mux, http.MethodPost, "/api/v1/system/wan-reconnect", `{}`, client, wanTok); rec.Code != http.StatusInternalServerError {
+		t.Fatal(rec.Code)
+	}
 	mu.Lock()
 	gotCalls := len(calls)
 	mu.Unlock()
-	if gotCalls != 2 {
+	if gotCalls != 2 || len(calls[1]) != 2 || calls[1][0] != "ifup" || calls[1][1] != "USB" {
 		t.Fatalf("expected 2 mocked system calls, got %d: %+v", gotCalls, calls)
 	}
 

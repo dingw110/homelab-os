@@ -90,7 +90,7 @@ func (a *Agent) wanStatusWorker() {
 }
 
 func (a *Agent) refreshWANStatus() {
-	wan := gw.ReadWANStatus(a.life.ctx)
+	wan := gw.ReadWANStatus(a.life.ctx, a.siteConfig())
 	if a.life.ctx.Err() != nil {
 		return
 	}

@@ -351,6 +351,8 @@ type TelemetrySnapshot struct {
 	Docker     []DockerTelemetry  `json:"docker"`
 	// PrivateDomains lets the console label the site's own domains.
 	PrivateDomains []string `json:"privateDomains,omitempty"`
+
+	ProxyReadOnly bool `json:"proxyReadOnly"`
 	// ProxyView carries the site's display preferences for proxy groups.
 	ProxyView *config.ProxyViewConfig `json:"proxyView,omitempty"`
 	Mihomo    MihomoTelemetry         `json:"mihomo"`

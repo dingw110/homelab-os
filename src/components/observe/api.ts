@@ -1,3 +1,4 @@
+import { telemetryStore } from "../../store/telemetryStore";
 import { tr } from "../../i18n/index.ts";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { networkChange } from "../../engine/networkChange";
@@ -182,6 +183,7 @@ export async function changeDnsRewrite(action: "set" | "delete", entry: DnsRewri
 // SafeOps returns a successful HTTP response for an explicit undo as well.
 // The caller refreshes the persisted configuration after every outcome.
 export async function syncDnsRewrites(): Promise<string> {
+  if (telemetryStore.getSnapshot().proxyReadOnly) return tr("代理处于只读模式");
   try {
     const res = await networkChange("/api/v1/nikki/dns-rewrites", {
       method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",

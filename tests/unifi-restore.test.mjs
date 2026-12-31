@@ -140,7 +140,11 @@ test("all three idle speed tests render Speedtest GO hero and collapsed speed hi
   const snap = createLiveBaseSnapshot();
   for (const mode of ["wan", "lan", "proxy"]) {
     const html = render(SpeedV5, { snap, mode });
-    assert.match(html, /u5-go-ring.*aria-label="开始测速"|aria-label="开始测速".*u5-go-ring/s);
+    if (mode === "proxy") {
+      assert.match(html, /<button[^>]*disabled[^>]*aria-description="代理只读"[^>]*u5-go-ring/);
+    } else {
+      assert.match(html, /aria-label="开始测速"[^>]*u5-go-ring/);
+    }
     assert.match(html, /u5-speed-history.*aria-expanded="false".*测速历史/s);
     assert.doesNotMatch(html, /确认删除|导出 CSV|测速趋势|u5-spd-trend-dl/);
   }

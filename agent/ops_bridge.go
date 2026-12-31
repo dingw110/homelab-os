@@ -11,6 +11,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -227,10 +228,26 @@ func (o opsBridge) stageConfig(w rw, r rq, ow, n svc, b, f []byte) { o.a.oh().St
 func (o opsBridge) registerRecovery(m mx)                          { o.a.oh().RegRecovery(m, o.a.oh) }
 func (o opsBridge) networkChanges(n hh) hh                         { return o.a.oh().NetChanges(n, o.a.oh) }
 func (o opsBridge) snapshotDir() string                            { return dataFile(o.a.life.cfg.DataDir, snapshotDirName) }
-func (o opsBridge) handleSnapshots(w rw, r rq)                     { o.a.oh().Snaps(w, r) }
-func (o opsBridge) handleSnapshotRestore(w rw, r rq)               { o.a.oh().SnapRestore(w, r) }
-func (o opsBridge) handleSQMMode(w rw, r rq)                       { o.a.oh().SQMMode(w, r) }
-func (o opsBridge) applySQM(w rw, r rq, m string, d, u int)        { o.a.oh().SQMApply(w, r, m, d, u) }
+
+// Keep snapshot comparisons available, and report the same restore permission
+// to the UI that the restore handler enforces before confirmation.
+func (o opsBridge) snapshotHost() ops.Host {
+	host := o.a.oh()
+	if o.a.siteConfig().IsProxyReadOnly() {
+		host.Resources = slices.Clone(host.Resources)
+		for i, r := range host.Resources {
+			if r.ID == "nikki" {
+				host.Resources[i].Restore = false
+			}
+		}
+	}
+	return host
+}
+
+func (o opsBridge) handleSnapshots(w rw, r rq)              { o.snapshotHost().Snaps(w, r) }
+func (o opsBridge) handleSnapshotRestore(w rw, r rq)        { o.snapshotHost().SnapRestore(w, r) }
+func (o opsBridge) handleSQMMode(w rw, r rq)                { o.a.oh().SQMMode(w, r) }
+func (o opsBridge) applySQM(w rw, r rq, m string, d, u int) { o.a.oh().SQMApply(w, r, m, d, u) }
 func (o opsBridge) mihomoReq(m, p string, b rd) (hr, error) {
 	return o.a.oh().MReq(o.a.life.ctx, m, p, b)
 }

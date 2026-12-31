@@ -3,6 +3,7 @@
  * Động từ Go và giá trị nối được viết là {0}, {1}, … theo thứ tự xuất hiện.
  */
 export const SERVER_VI: Record<string, string> = {
+  "WAN 接口配置无效": "Cấu hình giao diện WAN không hợp lệ",
   "鉴权配置文件缺失，管理功能已锁定": "Thiếu cấu hình xác thực. Tính năng quản trị đã bị khóa.",
   "有线直连 (ETH)": "Có dây (ETH)",
   "Tailscale 外网救援": "Cứu hộ từ xa qua Tailscale",

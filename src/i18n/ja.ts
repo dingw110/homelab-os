@@ -1,5 +1,8 @@
 /** Japanese UI text, keyed by the Chinese source passed to tr(). */
 export const JA: Record<string, string> = {
+  "代理处于只读模式": "プロキシは読み取り専用です",
+  "{0}（只读）": "{0}（読み取り専用）",
+  "代理只读": "読み取り専用",
   "，": ", ",
   "：": ": ",
   "、": "、 ",

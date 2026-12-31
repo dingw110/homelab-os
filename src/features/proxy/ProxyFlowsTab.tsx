@@ -71,7 +71,7 @@ function FlowDetailModal({
   selectedFlowClosed: boolean;
   flowsStale: boolean;
   onClose: () => void;
-  onTerminateFlow: (id: string) => Promise<void>;
+  onTerminateFlow?: (id: string) => Promise<void>;
 }) {
   const modalClient = selectedFlow ? resolveFlowClientDisplay(selectedFlow.clientName, selectedFlow.clientIp) : null;
   const modalSubtitle = selectedFlow && modalClient
@@ -129,7 +129,7 @@ function FlowDetailModal({
                 </div>
               </div>
             </div>
-            {canCloseFlow(selectedFlow) && (
+            {onTerminateFlow && canCloseFlow(selectedFlow) && (
               <div className="flex justify-end pt-1">
                 <button
                   type="button"
@@ -159,7 +159,7 @@ interface ProxyFlowsTabProps {
   flowQuery: string;
   onFlowQueryChange: (q: string) => void;
   onSubTabChange: (tab: ProxySubTab) => void;
-  onTerminateFlow: (id: string) => Promise<void>;
+  onTerminateFlow?: (id: string) => Promise<void>;
 }
 
 export function ProxyFlowsTab({
@@ -473,7 +473,7 @@ export function ProxyFlowsTab({
                         )}
                       </td>
                       <td className="text-right">
-                        {canCloseFlow(f) && (
+                        {onTerminateFlow && canCloseFlow(f) && (
                           <button
                             type="button"
                             disabled={flowsStale}

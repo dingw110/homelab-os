@@ -45,6 +45,10 @@ func NewProxyAutopilot(dataDir string, topology config.AutopilotConfig) *ProxyAu
 }
 
 func (ap *ProxyAutopilot) Run(ctx context.Context, a *Agent) {
+	// A saved automatic mode can switch groups without an HTTP request.
+	if a.siteConfig().IsProxyReadOnly() {
+		return
+	}
 	ap.Engine.SetDeps(a.autopilotDeps(ap.onEvent))
 	ap.Engine.Run(ctx)
 }

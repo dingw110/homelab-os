@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"homelab-agent/internal/config"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -77,6 +78,7 @@ dhcp.duplicate.ip='192.0.2.12'
 
 func TestInventoryGETHandlers(t *testing.T) {
 	a := &Agent{}
+	a.life.site = &config.SiteConfig{WANInterface: "USB"}
 	tools := a.toolbox()
 	failed := false
 	tools.run = func(_ context.Context, c toolCmd) ([]byte, error) {
@@ -97,7 +99,7 @@ func TestInventoryGETHandlers(t *testing.T) {
 				return nil, errors.New("fixture failed")
 			}
 			return []byte(inventoryNFT), nil
-		case "ubus call network.interface.wan status":
+		case "ubus call network.interface.USB status":
 			return []byte(`{"l3_device":"pppoe-wan"}`), nil
 		case "ubus call network.interface dump":
 			return []byte(`{"interface":[{"interface":"lab","ipv4-address":[{"address":"192.0.2.1","mask":24}]}]}`), nil
@@ -481,5 +483,25 @@ table inet proxy {
 	wan := strings.Replace(strings.Replace(rules, `"br-lan"`, `"pppoe-wan"`, 1), "tcp : continue", "tcp : accept", 1)
 	if _, known = kernelExposure([]byte(wan), "pppoe-wan"); known {
 		t.Fatal("accepting verdict map on WAN treated as known")
+	}
+}
+
+func TestConfiguredWANStatus(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	rhcWriteStubBin(t, dir, "ubus", `[ "$*" = "call network.interface.USB status" ] || exit 1
+ echo '{"up":true,"device":"usb0","l3_device":"usb0"}'`)
+	a := &Agent{}
+	a.life.ctx = t.Context()
+	a.life.site = &config.SiteConfig{WANInterface: "USB"}
+	a.refreshWANStatus()
+	if a.cache.cachedWAN.Port() != "usb0" {
+		t.Fatal(a.cache.cachedWAN)
+	}
+	old := activeSiteCfg.Load()
+	t.Cleanup(func() { activeSiteCfg.Store(old) })
+	setActiveSite(a.life.site)
+	if dev := currentWanDevice(); dev != "usb0" {
+		t.Fatal(dev)
 	}
 }

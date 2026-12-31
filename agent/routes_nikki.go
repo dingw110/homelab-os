@@ -41,6 +41,9 @@ func (h nikkiRoutes) handleNikkiAction(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
 		return
 	}
+	if h.a.rejectProxyWrite(w) {
+		return
+	}
 	var body struct {
 		Action string `json:"action"`
 	}
@@ -195,6 +198,9 @@ func (h nikkiRoutes) handleNikkiRules(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method != http.MethodPost {
 		writeAPIError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
+		return
+	}
+	if h.a.rejectProxyWrite(w) {
 		return
 	}
 	h.handleNikkiRulesPost(w, r)

@@ -94,7 +94,7 @@ func TestOfflineRecoveryTailAndTuple(t *testing.T) {
 
 func TestGatewayCloseRejected(t *testing.T) {
 	installTestSite(t)
-	a := &Agent{}
+	a := &Agent{life: agentLifecycle{site: writableProxySite()}}
 	r := httptest.NewRequest("POST", "/api/v1/mihomo/connections/close", strings.NewReader("{\"id\":\"gw:test\",\"all\":true}"))
 	r.RemoteAddr = "127.0.0.1:1234"
 	r.Host = "console.example"

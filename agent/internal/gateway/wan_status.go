@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"time"
 
+	"homelab-agent/internal/config"
 	"homelab-agent/internal/sysx"
 )
 
@@ -49,10 +50,14 @@ func ParseWANStatus(raw []byte) WANStatus {
 	return status
 }
 
-func ReadWANStatus(ctx context.Context) WANStatus {
+func ReadWANStatus(ctx context.Context, site *config.SiteConfig) WANStatus {
+	name := site.WANName()
+	if !config.ValidInterfaceName(name) {
+		return WANStatus{}
+	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	raw, err := sysx.Command(ctx, "ubus", "call", "network.interface.wan", "status").Output()
+	raw, err := sysx.Command(ctx, "ubus", "call", "network.interface."+name, "status").Output()
 	if err != nil {
 		return WANStatus{}
 	}

@@ -1,3 +1,4 @@
+import { telemetryStore } from "../../store/telemetryStore";
 import { tr } from "../../i18n/index.ts";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { httpEventSource, httpRaw, type HttpEventSourceHandle } from "../../lib/http";
@@ -543,6 +544,7 @@ export function useSpeedTestRunner({
   }, [mode, stopTest]);
 
   const startTest = useCallback(() => {
+    if (mode === "proxy" && telemetryStore.getSnapshot().proxyReadOnly) return;
     const cb: StreamCallbacks = { streamRef, setLive, setRunState, reloadHistory };
     if (mode === "wan") {
       stopTest(true);

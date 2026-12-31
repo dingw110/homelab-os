@@ -74,7 +74,7 @@ export function telemetry(q: URLSearchParams): Record<string, unknown> {
   const passed = DAY_BYTES + ((ts - T0) / 1000) * 16e6;
 
   const out: Record<string, unknown> = {
-    mode: "live", timestamp: ts,
+    mode: "live", timestamp: ts, proxyReadOnly: false,
     activeApps: { ts, apps: CATEGORIES.slice(0, 6).map(([id, label, color, conns]) => ({ id, label, color, conns: Math.round(conns * (0.8 + 0.4 * noise(seedOf(id), ts / 5000))) })) },
     traffic24h: { total: Math.round(passed), proxy: Math.round(passed * 0.44) },
     wanRates: series(n, 2350, ts, wan),

@@ -42,12 +42,20 @@ func (h monitoringRoutes) register(mux *http.ServeMux) {
 			writeAPIError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
 			return
 		}
-		writeJSON(w, a.sub.autopilot.Snapshot())
+		status := a.sub.autopilot.Snapshot()
+		if a.siteConfig().IsProxyReadOnly() {
+			// The worker is stopped. Preserve the saved mode for a writable restart.
+			status.Mode = autopilotModePaused
+		}
+		writeJSON(w, status)
 	})
 
 	mux.HandleFunc("/api/v1/autopilot/mode", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeAPIError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
+			return
+		}
+		if h.a.rejectProxyWrite(w) {
 			return
 		}
 		var body struct {
@@ -78,6 +86,9 @@ func (h monitoringRoutes) register(mux *http.ServeMux) {
 			writeAPIError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
 			return
 		}
+		if h.a.rejectProxyWrite(w) {
+			return
+		}
 		a.sub.autopilot.TriggerProbeNow()
 		writeJSON(w, map[string]any{"ok": true, "accepted": true})
 	})
@@ -85,6 +96,9 @@ func (h monitoringRoutes) register(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/autopilot/lane-lock", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeAPIError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
+			return
+		}
+		if h.a.rejectProxyWrite(w) {
 			return
 		}
 		var body struct {

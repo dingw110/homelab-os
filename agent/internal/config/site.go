@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 )
@@ -75,6 +76,9 @@ type RoomMapping struct {
 // SiteConfig holds all deployment-specific network, hardware, and room topology settings.
 // Loaded from <DataDir>/site.json; defaults are strictly neutral and fail-closed with zero private values.
 type SiteConfig struct {
+	ProxyReadOnly    *bool                  `json:"proxyReadOnly,omitempty"`
+	WANInterface     string                 `json:"wanInterface,omitempty"`
+	WAN6Interface    string                 `json:"wan6Interface,omitempty"`
 	HostName         string                 `json:"hostName,omitempty"`
 	RouterLabel      string                 `json:"routerLabel,omitempty"`
 	GatewayIP        string                 `json:"gatewayIp,omitempty"`
@@ -134,6 +138,11 @@ func (s *SiteConfig) IsCorrupt() bool {
 	return s != nil && s.Corrupt
 }
 
+// IsProxyReadOnly permits proxy writes only after an explicit opt-in.
+func (s *SiteConfig) IsProxyReadOnly() bool {
+	return s == nil || s.ProxyReadOnly == nil || *s.ProxyReadOnly
+}
+
 // Default returns a neutral SiteConfig containing no deployment-specific IPs, MACs, domains, or rooms.
 func Default() *SiteConfig {
 	s := &SiteConfig{
@@ -187,6 +196,12 @@ func LoadFromFile(path string) (*SiteConfig, error) {
 		return nil, err
 	}
 	cfg.normalize()
+	if !ValidInterfaceName(cfg.WANInterface) {
+		return nil, fmt.Errorf("invalid wanInterface %q", cfg.WANInterface)
+	}
+	if cfg.WAN6Interface != "" && !ValidInterfaceName(cfg.WAN6Interface) {
+		return nil, fmt.Errorf("invalid wan6Interface %q", cfg.WAN6Interface)
+	}
 	return cfg, nil
 }
 
@@ -198,7 +213,27 @@ func (s *SiteConfig) Normalize() {
 	s.normalize()
 }
 
+// Exclude leading hyphens so command arguments cannot become options.
+var interfaceName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,14}$`)
+
+func ValidInterfaceName(name string) bool { return interfaceName.MatchString(name) }
+
+func (s *SiteConfig) WANName() string {
+	if s == nil || s.WANInterface == "" {
+		return "wan"
+	}
+	return s.WANInterface
+}
+
+func (s *SiteConfig) MatchesWAN6(name string) bool {
+	if s == nil || s.WAN6Interface == "" {
+		return name == "wan6" || name == "wan_6"
+	}
+	return name == s.WAN6Interface
+}
+
 func (s *SiteConfig) normalize() {
+	s.WANInterface = s.WANName()
 	s.HostName = strings.TrimSpace(s.HostName)
 	s.RouterLabel = strings.TrimSpace(s.RouterLabel)
 	if s.RouterLabel == "" {

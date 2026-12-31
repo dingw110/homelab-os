@@ -130,6 +130,9 @@ func (h speedRoutes) handleProxySpeedtest(w http.ResponseWriter, r *http.Request
 		writeAPIError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
 		return
 	}
+	if h.a.rejectProxyWrite(w) {
+		return
+	}
 	var body struct {
 		Node  string `json:"node"`
 		Group string `json:"group"`

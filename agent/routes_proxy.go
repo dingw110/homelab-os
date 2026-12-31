@@ -11,6 +11,14 @@ import (
 	"strings"
 )
 
+func (a *Agent) rejectProxyWrite(w http.ResponseWriter) bool {
+	if !a.siteConfig().IsProxyReadOnly() {
+		return false
+	}
+	writeAPIError(w, http.StatusForbidden, httpx.CodeForbidden, "Proxy is read-only (proxyReadOnly)")
+	return true
+}
+
 type proxyRoutes struct{ a *Agent }
 
 func (h proxyRoutes) register(mux *http.ServeMux) {
@@ -25,6 +33,9 @@ func (h proxyRoutes) handleMihomoSelect(w http.ResponseWriter, r *http.Request) 
 	a := h.a
 	if r.Method != http.MethodPost {
 		writeAPIError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
+		return
+	}
+	if h.a.rejectProxyWrite(w) {
 		return
 	}
 	var body struct {
@@ -81,6 +92,9 @@ func (h proxyRoutes) handleMihomoMode(w http.ResponseWriter, r *http.Request) {
 	a := h.a
 	if r.Method != http.MethodPost {
 		writeAPIError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
+		return
+	}
+	if h.a.rejectProxyWrite(w) {
 		return
 	}
 	var body struct {
@@ -152,6 +166,9 @@ func (h proxyRoutes) handleMihomoConnectionsClose(w http.ResponseWriter, r *http
 		writeAPIError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
 		return
 	}
+	if h.a.rejectProxyWrite(w) {
+		return
+	}
 	var body struct {
 		ID  string `json:"id"`
 		All bool   `json:"all"`
@@ -196,6 +213,9 @@ func (h proxyRoutes) handleMihomoRulesUpdate(w http.ResponseWriter, r *http.Requ
 	a := h.a
 	if r.Method != http.MethodPost {
 		writeAPIError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
+		return
+	}
+	if h.a.rejectProxyWrite(w) {
 		return
 	}
 	ob := opsBridge{a}

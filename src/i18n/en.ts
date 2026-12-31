@@ -1,5 +1,8 @@
 /** English UI text, keyed by the Chinese source passed to tr(). Grouped by the file that uses a text first. */
 export const EN: Record<string, string> = {
+  "代理处于只读模式": "Proxy is read-only",
+  "{0}（只读）": "{0} (read-only)",
+  "代理只读": "Read-only",
   // punctuation used to join texts
   "，": ", ",
   "：": ": ",

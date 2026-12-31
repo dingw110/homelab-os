@@ -66,7 +66,7 @@ function PolicyNodeGrid({
   nodeMap: NodeMap;
   selectionMap: Map<string, string>;
   switchingGroupId: string | null;
-  onPickOption: (g: ProxyGroup, opt: string) => void;
+  onPickOption?: (g: ProxyGroup, opt: string) => void;
 }) {
   const sortedOpts = sortOptionsForGroup(group.options, nodeMap);
   return (
@@ -76,16 +76,16 @@ function PolicyNodeGrid({
         const resolved = selectionPath(opt, selectionMap).at(-1) ?? opt;
         const node = nodeMap.get(resolved) ?? nodeMap.get(opt);
         const tier = proxyOptionPriority(opt);
-        const canPick = group.mode === "select" && !active && node?.status !== "tripped" && !switchingGroupId;
+        const canPick = !!onPickOption && group.mode === "select" && !active && node?.status !== "tripped" && !switchingGroupId;
 
         return (
           <button
             key={opt}
             type="button"
-            disabled={!canPick && !active}
+            disabled={!onPickOption || (!canPick && !active)}
             aria-pressed={active}
             title={selectionPath(opt, selectionMap).join(" → ")}
-            onClick={() => onPickOption(group, opt)}
+            onClick={() => onPickOption?.(group, opt)}
             className={`flex min-w-0 flex-col justify-between gap-2 rounded-[var(--u5-r-panel)] border px-4 py-3 text-left transition ${
               active
                 ? "border-[var(--u5-blue)] bg-[var(--u5-selected)]"
@@ -265,7 +265,7 @@ interface PolicyViewSharedProps {
   onChangeMode: (mode: MihomoMode) => Promise<void>;
   onRunDelayTest: (groupName?: string) => Promise<void>;
   onRunUpdateRules: () => Promise<void>;
-  onPickOption: (g: ProxyGroup, opt: string) => void;
+  onPickOption?: (g: ProxyGroup, opt: string) => void;
   onInspectFlows?: (query: string) => void;
 }
 
@@ -554,7 +554,7 @@ function PolicyDesktopView({
           ]}
         />
 
-        <SafeModePicker mode={snap.mihomo.mode} onConfirmMode={(next) => void onChangeMode(next)} />
+        <SafeModePicker readOnly={snap.proxyReadOnly} mode={snap.mihomo.mode} onConfirmMode={(next) => void onChangeMode(next)} />
 
         <div className="flex items-center gap-1.5">
           <div className="u5-search min-w-0 flex-1">
@@ -690,7 +690,7 @@ function PolicyDesktopView({
           <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
-              disabled={busyAction !== null}
+              disabled={snap.proxyReadOnly || busyAction !== null}
               onClick={() => void onRunUpdateRules()}
               title={tr("更新分流规则")}
               className="u5-btn u5-btn-secondary"
@@ -814,7 +814,7 @@ function PolicyMobileView({
       />
 
       <div className="flex items-center gap-2">
-        <SafeModePicker mode={snap.mihomo.mode} compact onConfirmMode={(next) => void onChangeMode(next)} />
+        <SafeModePicker readOnly={snap.proxyReadOnly} mode={snap.mihomo.mode} compact onConfirmMode={(next) => void onChangeMode(next)} />
         {policySubView === "groups" ? (
           <div className="u5-search u5-search-raised min-w-0 flex-1">
             <Search size={13} className="shrink-0 text-[var(--u5-ink-3)]" />
@@ -847,7 +847,7 @@ function PolicyMobileView({
         <div className="flex items-center justify-end gap-2">
           <button
             type="button"
-            disabled={busyAction !== null}
+            disabled={snap.proxyReadOnly || busyAction !== null}
             onClick={() => void onRunUpdateRules()}
             className="u5-btn u5-btn-secondary shrink-0"
           >
@@ -1113,7 +1113,7 @@ export function ProxyPolicyTab({
     onChangeMode,
     onRunDelayTest,
     onRunUpdateRules,
-    onPickOption: handlePickOption,
+    onPickOption: snap.proxyReadOnly ? undefined : handlePickOption,
     onInspectFlows,
   };
 

@@ -7,12 +7,14 @@ import (
 	"net/http"
 	"time"
 
+	"homelab-agent/internal/config"
 	"homelab-agent/internal/model"
 	"homelab-agent/internal/traffic"
 )
 
 // Env bundles the runtime host-agent callbacks shared across gateway operations.
 type Env struct {
+	Site            *config.SiteConfig
 	Clients         ClientMaps
 	ReadUCI         func(ctx context.Context, pkg string) ([]InventorySection, error)
 	RunCmd          func(ctx context.Context, name string, args ...string) ([]byte, error)
@@ -40,6 +42,7 @@ func (e Env) UPnPStatus(ctx context.Context) UPnPStatus {
 
 func (e Env) Exposure(ctx context.Context) ExposureView {
 	return CollectExposure(ctx, ExposureDeps{
+		Site:     e.Site,
 		ReadUCI:  e.ReadUCI,
 		ReadUPnP: e.UPnPStatus,
 		RunCmd:   e.RunCmd,
@@ -58,6 +61,7 @@ func (e Env) ReadLedger(ctx context.Context, secs []InventorySection, ok, pools 
 
 func (e Env) WatchWAN(ctx context.Context) {
 	WatchWANAddresses(ctx, WatchWANDeps{
+		Site:            e.Site,
 		Dir:             e.JournalDir,
 		BootID:          e.BootID,
 		VolumeReady:     e.VolumeReady,
