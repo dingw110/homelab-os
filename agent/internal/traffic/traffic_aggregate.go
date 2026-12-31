@@ -5,6 +5,11 @@ import (
 	"sort"
 )
 
+const (
+	maxMinuteProxies = 64
+	maxMinuteRules   = 128
+)
+
 func NewActiveBucket(minUnix int64) *TrafficMinuteBucket {
 	return &TrafficMinuteBucket{
 		MinuteUnix:    minUnix,
@@ -26,6 +31,7 @@ func cloneBucket(src *TrafficMinuteBucket) *TrafficMinuteBucket {
 	}
 	cp := &TrafficMinuteBucket{
 		Countries:        maps.Clone(src.Countries),
+		Classes:          maps.Clone(src.Classes),
 		MinuteUnix:       src.MinuteUnix,
 		DomainsTruncated: src.DomainsTruncated,
 		ProxyDown:        src.ProxyDown,
@@ -96,8 +102,10 @@ func compactBucket(bk *TrafficMinuteBucket) {
 	bk.DomainsTruncated = bk.DomainsTruncated || len(bk.Domains) > 60
 	bk.Domains = trimDomainMap(bk.Domains, 60)
 	bk.Clients = trimClientMap(bk.Clients, 128)
-	bk.Proxies = trimProxyMap(bk.Proxies, 24)
-	bk.Rules = trimRuleMap(bk.Rules, 40)
+	// Rules and exits are summed over whole periods, so compaction keeps
+	// everything that acquisition let in.
+	bk.Proxies = trimProxyMap(bk.Proxies, maxMinuteProxies)
+	bk.Rules = trimRuleMap(bk.Rules, maxMinuteRules)
 	bk.DstIPs = trimDstIPMap(bk.DstIPs, 40)
 	for ck, m := range bk.ClientDomains {
 		if c := bk.Clients[ck]; c != nil && len(m) > 16 {
@@ -122,6 +130,7 @@ func mergeBuckets(base, add *TrafficMinuteBucket) *TrafficMinuteBucket {
 	}
 	dst := cloneBucket(base)
 	dst.Countries.merge(add.Countries)
+	dst.Classes.merge(add.Classes)
 	dst.DomainsTruncated = dst.DomainsTruncated || add.DomainsTruncated
 	dst.ProxyDown += add.ProxyDown
 	dst.ProxyUp += add.ProxyUp
@@ -137,77 +146,16 @@ func mergeBuckets(base, add *TrafficMinuteBucket) *TrafficMinuteBucket {
 }
 
 func mergeBucketFlatMaps(dst, add *TrafficMinuteBucket) {
-	for k, v := range add.Domains {
-		if cur, ok := dst.Domains[k]; ok {
-			cur.Down += v.Down
-			cur.Up += v.Up
-			cur.Conns += v.Conns
-			if cur.Egress == "" {
-				cur.Egress = v.Egress
-			}
-			if cur.Rule == "" {
-				cur.Rule = v.Rule
-			}
-			if v.IsProxy {
-				cur.IsProxy = true
-			}
-		} else {
-			cp := *v
-			dst.Domains[k] = &cp
-		}
-	}
+	mergeDomainMap(dst.Domains, add.Domains)
+	mergeProxyMap(dst.Proxies, add.Proxies)
+	mergeRuleMap(dst.Rules, add.Rules)
+	mergeDstIPMap(dst.DstIPs, add.DstIPs)
 	for k, v := range add.Clients {
 		if cur, ok := dst.Clients[k]; ok {
-			cur.ProxyDown += v.ProxyDown
-			cur.ProxyUp += v.ProxyUp
-			cur.DirectDown += v.DirectDown
-			cur.DirectUp += v.DirectUp
-			cur.TCPConns += v.TCPConns
-			cur.UDPConns += v.UDPConns
-			cur.DomainsTruncated = cur.DomainsTruncated || v.DomainsTruncated
-			cur.Conns += v.Conns
+			cur.add(*v)
 		} else {
 			cp := *v
 			dst.Clients[k] = &cp
-		}
-	}
-	for k, v := range add.Proxies {
-		if cur, ok := dst.Proxies[k]; ok {
-			cur.Down += v.Down
-			cur.Up += v.Up
-			cur.Conns += v.Conns
-			if v.IsProxy {
-				cur.IsProxy = true
-			}
-		} else {
-			cp := *v
-			dst.Proxies[k] = &cp
-		}
-	}
-	for k, v := range add.Rules {
-		if cur, ok := dst.Rules[k]; ok {
-			cur.Down += v.Down
-			cur.Up += v.Up
-			cur.Conns += v.Conns
-			if v.IsProxy {
-				cur.IsProxy = true
-			}
-		} else {
-			cp := *v
-			dst.Rules[k] = &cp
-		}
-	}
-	for k, v := range add.DstIPs {
-		if cur, ok := dst.DstIPs[k]; ok {
-			cur.Down += v.Down
-			cur.Up += v.Up
-			cur.Conns += v.Conns
-			if cur.Host == "" {
-				cur.Host = v.Host
-			}
-		} else {
-			cp := *v
-			dst.DstIPs[k] = &cp
 		}
 	}
 }
@@ -217,46 +165,19 @@ func mergeBucketNestedMaps(dst, add *TrafficMinuteBucket) {
 		if dst.ClientDomains[ck] == nil {
 			dst.ClientDomains[ck] = make(map[string]*DomainBucketStat, len(dm))
 		}
-		for k, v := range dm {
-			if cur, ok := dst.ClientDomains[ck][k]; ok {
-				cur.Down += v.Down
-				cur.Up += v.Up
-				cur.Conns += v.Conns
-			} else {
-				cp := *v
-				dst.ClientDomains[ck][k] = &cp
-			}
-		}
+		mergeDomainMap(dst.ClientDomains[ck], dm)
 	}
 	for ck, pm := range add.ClientProxies {
 		if dst.ClientProxies[ck] == nil {
 			dst.ClientProxies[ck] = make(map[string]*ProxyBucketStat, len(pm))
 		}
-		for k, v := range pm {
-			if cur, ok := dst.ClientProxies[ck][k]; ok {
-				cur.Down += v.Down
-				cur.Up += v.Up
-				cur.Conns += v.Conns
-			} else {
-				cp := *v
-				dst.ClientProxies[ck][k] = &cp
-			}
-		}
+		mergeProxyMap(dst.ClientProxies[ck], pm)
 	}
 	for pk, dm := range add.ProxyDomains {
 		if dst.ProxyDomains[pk] == nil {
 			dst.ProxyDomains[pk] = make(map[string]*DomainBucketStat, len(dm))
 		}
-		for k, v := range dm {
-			if cur, ok := dst.ProxyDomains[pk][k]; ok {
-				cur.Down += v.Down
-				cur.Up += v.Up
-				cur.Conns += v.Conns
-			} else {
-				cp := *v
-				dst.ProxyDomains[pk][k] = &cp
-			}
-		}
+		mergeDomainMap(dst.ProxyDomains[pk], dm)
 	}
 }
 
@@ -299,10 +220,10 @@ func trimClientMap(m map[string]*ClientBucketStat, limit int) map[string]*Client
 		arr = append(arr, kv{k, v})
 	}
 	sort.Slice(arr, func(i, j int) bool {
-		ti := arr[i].v.ProxyDown + arr[i].v.ProxyUp + arr[i].v.DirectDown + arr[i].v.DirectUp
-		tj := arr[j].v.ProxyDown + arr[j].v.ProxyUp + arr[j].v.DirectDown + arr[j].v.DirectUp
-		if ti != tj {
-			return ti > tj
+		di, ui := arr[i].v.Bytes()
+		dj, uj := arr[j].v.Bytes()
+		if di+ui != dj+uj {
+			return di+ui > dj+uj
 		}
 		return arr[i].v.Conns > arr[j].v.Conns
 	})

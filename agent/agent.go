@@ -329,9 +329,7 @@ func (a *Agent) initRuntime(cfg Config) {
 	a.sub.health = NewHealthHistory(cfg.DataDir, cfg.DataDir == routerDataDir && installedRouter)
 	a.sub.notify = newNotifier(notifyPath(cfg.DataDir))
 	a.sub.bluetooth.aliasPath = dataFile(cfg.DataDir, "bluetooth-aliases.json")
-	if installedRouter && cfg.DataDir == routerDataDir {
-		a.sub.bluetooth.haDir = a.siteConfig().HAStorageDir()
-	}
+	a.sub.bluetooth.haDir = a.siteConfig().HAStorageDir()
 	a.life.ctx, a.life.cancel = context.WithCancel(context.Background())
 	a.refreshWANStatus()
 	(opsBridge{a}).startAuditWorker()
@@ -372,10 +370,8 @@ func (a *Agent) startBackgroundWorkers() {
 		a.startWorker(func() { dbb.refreshClientSparklinesLoop(a.life.ctx) })
 	}
 	a.startWorker(func() { a.sub.notify.run(a.life.ctx) })
-	if installedRouter {
-		a.startWorker(func() { (opsBridge{a}).listenForRestores(guardian.RestoreSocket) })
-		a.startWorker(func() { a.sub.policy6.runReconciler(a.life.ctx) })
-	}
+	startRouterWorker(a.startWorker, func() { (opsBridge{a}).listenForRestores(guardian.RestoreSocket) })
+	startRouterWorker(a.startWorker, func() { a.sub.policy6.runReconciler(a.life.ctx) })
 	a.startWorker(a.wanStatusWorker)
 	a.startWorker(a.portSampler)
 	a.startWorker(a.backgroundProber)
@@ -385,9 +381,7 @@ func (a *Agent) startBackgroundWorkers() {
 	a.startWorker(a.wanProber)
 	a.startWorker(a.fanGuardWorker)
 	a.startWorker((gatewayBridge{a}).watchWANAddresses)
-	if a.life.cfg.DataDir == routerDataDir {
-		a.startWorker(func() { a.sub.traffic.watchCountryDB(a.life.ctx) })
-	}
+	a.startWorker(func() { a.sub.traffic.watchCountryDB(a.life.ctx) })
 	a.startWorker(func() { a.sub.traffic.Run(a.life.ctx, a) })
 	a.startWorker(func() { a.sub.traffic.flushLoop(a.life.ctx) })
 	a.startWorker(func() { a.sub.ipVendors.Run(a.life.ctx, a.sub.traffic) })

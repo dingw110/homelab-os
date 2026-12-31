@@ -7,8 +7,10 @@ import type {
   LiveClientAuditResponse,
   LiveClientTimelineSlot,
 } from "../../engine/liveAdapter";
+import { ROUTE_COLOR, ROUTE_NAME, routeLabel } from "../../lib/routeTone";
 import {
   TIMELINE_WINDOWS,
+  domainTone,
   fmtBytesCompact,
   type AggDomainRow,
   type AuditWindow,
@@ -183,10 +185,10 @@ export function ClientTimelineSection({
                               key={`${slot.ts}-${dom.h}-${domIdx}`}
                               type="button"
                               onClick={() => onDomainQueryChange(dom.h)}
-                              title={`${brand ? `${brand.name} / ` : ""}${dom.h} (↑ ${fmtBytesCompact(dom.u)} / ↓ ${fmtBytesCompact(dom.d)} / ${dom.e || (dom.p ? tr("代理") : tr("直连"))})`}
+                              title={`${brand ? `${brand.name} / ` : ""}${dom.h} (↑ ${fmtBytesCompact(dom.u)} / ↓ ${fmtBytesCompact(dom.d)} / ${routeLabel({ egress: dom.e, isProxy: Boolean(dom.p), mixed: dom.mx })})`}
                               className="inline-flex max-w-full items-center gap-1.5 rounded-[var(--u5-r-xs)] border border-[var(--u5-border)] bg-[var(--u5-subtle)]/55 px-2.5 py-1 text-[length:var(--u5-fs-sm)] transition hover:border-[var(--u5-blue)]/50 hover:bg-[var(--u5-selected)]/40"
                             >
-                              <DomainBrandIcon host={dom.h} isProxy={dom.p} size={14} />
+                              <DomainBrandIcon host={dom.h} tone={domainTone(dom)} size={14} />
                               <span className="u5-mono max-w-[260px] truncate text-[var(--u5-ink)]">{dom.h}</span>
                               <span className="u5-mono shrink-0 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
                                 {fmtBytesCompact((dom.d || 0) + (dom.u || 0))}
@@ -224,7 +226,7 @@ export function ClientTimelineSection({
                 >
                   <div className="flex min-w-0 flex-1 items-center gap-2.5">
                     <span className="flex h-5 w-5 shrink-0 items-center justify-center">
-                      <DomainBrandIcon host={dom.host} isProxy={dom.isProxy} size={16} />
+                      <DomainBrandIcon host={dom.host} tone={dom.tone} size={16} />
                     </span>
                     <div className="min-w-0 flex-1">
                       <div className="u5-mono truncate font-medium text-[var(--u5-ink)]" title={dom.host}>
@@ -236,14 +238,10 @@ export function ClientTimelineSection({
                             {brand.name}
                           </span>
                         )}
-                        <span
-                          className={`shrink-0 whitespace-nowrap font-medium ${
-                            dom.isProxy ? "text-[var(--u5-blue)]" : "text-[var(--u5-ok)]"
-                          }`}
-                        >
-                          {dom.isProxy ? tr("代理") : tr("直连")}
+                        <span className="shrink-0 whitespace-nowrap font-medium" style={{ color: ROUTE_COLOR[dom.tone] }}>
+                          {ROUTE_NAME[dom.tone]}
                         </span>
-                        {dom.egress && <span className="min-w-0 truncate">{dom.egress}</span>}
+                        {dom.egress && dom.tone !== "unknown" && <span className="min-w-0 truncate">{dom.egress}</span>}
                         <span className="u5-mono shrink-0 whitespace-nowrap">{dom.lastSeenLabel}</span>
                       </div>
                     </div>
@@ -252,8 +250,8 @@ export function ClientTimelineSection({
                   <div className="hidden w-[160px] shrink-0 md:block">
                     <div className="h-[5px] w-full overflow-hidden rounded-full bg-[var(--u5-subtle)]">
                       <div
-                        className={`h-full rounded-full ${dom.isProxy ? "bg-[var(--u5-blue)]" : "bg-[var(--u5-ok)]"}`}
-                        style={{ width: `${pct}%` }}
+                        className="h-full rounded-full"
+                        style={{ width: `${pct}%`, background: ROUTE_COLOR[dom.tone] }}
                       />
                     </div>
                   </div>

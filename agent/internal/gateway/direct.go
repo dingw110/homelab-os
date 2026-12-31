@@ -67,6 +67,7 @@ type directFlowState struct {
 	mac            string
 	host           string
 	owned          bool
+	pending        bool // first seen last poll, not reported yet
 	keyStr, dstStr string
 }
 
@@ -85,6 +86,7 @@ type DirectFlowEntry struct {
 	DeltaUp         uint64
 	IsNew           bool
 	IsActive        bool // true only for active TCP states or recently active UDP
+	Undetermined    bool // UDP that could not be confirmed to bypass the proxy core
 }
 
 type ConntrackSnapshot struct {
@@ -147,6 +149,7 @@ type DirectGatewayTracker struct {
 	// Conntrack state (reusable buffer + grace-period seen table)
 	scanBuf          []byte
 	seen             map[DirectFlowKey]*directFlowState
+	udpSessions      map[udpSource]time.Time // last seen in the proxy core's list
 	initialized      bool
 	lastConntrackErr string
 	lastActiveCount  int

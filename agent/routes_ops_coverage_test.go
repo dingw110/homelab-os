@@ -133,6 +133,14 @@ func TestRoutesOpsSystemServiceAndConfirm(t *testing.T) {
 	if !sawSvc || !sawWan {
 		t.Fatalf("expected service and wan audit entries, got: %+v", events)
 	}
+
+	// Without a configured interface the detected uplink is redialled.
+	a.life.site.WANInterface = ""
+	a.cache.cachedWAN.Name = "USB2"
+	wanTok = issueOpsConfirm(t, a, "wan-reconnect", "wan", client)
+	if rec := doOpsJSONReq(mux, http.MethodPost, "/api/v1/system/wan-reconnect", `{}`, client, wanTok); rec.Code != http.StatusOK || calls[len(calls)-1][1] != "USB2" {
+		t.Fatal(rec.Code, calls)
+	}
 }
 
 func TestRoutesOpsSystemRebootAndCancellation(t *testing.T) {

@@ -52,7 +52,7 @@ func TestSiteExampleCapabilities(t *testing.T) {
 		if wan == "USB" {
 			wan6 = "USBv6"
 		}
-		if s.WANName() != wan || !s.MatchesWAN6(wan6) || s.WANReconnect != "off" || s.ProxyDelayTest != "off" || s.CronWrites || s.MCPEnabled || s.PublicIPLookup || !s.IsProxyReadOnly() {
+		if s.WANName() != wan || s.WAN6Priority(wan, wan6) == 0 || s.WANReconnect != "off" || s.ProxyDelayTest != "off" || s.CronWrites || s.MCPEnabled || s.PublicIPLookup || !s.IsProxyReadOnly() {
 			t.Fatal(file)
 		}
 	}

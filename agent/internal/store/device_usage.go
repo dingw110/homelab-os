@@ -27,7 +27,7 @@ func (s *Store) DeviceDayBytes(ctx context.Context, now time.Time, macs []string
 		result[key] = 0
 	}
 	rows, err := s.metrics.readDB.QueryContext(ctx, `
- SELECT client_key, SUM(proxy_down+proxy_up+direct_down+direct_up)
+ SELECT client_key, SUM(proxy_down+proxy_up+direct_down+direct_up+other_down+other_up)
  FROM client_traffic_series WHERE granularity=60 AND ts>=? AND ts<?
  AND client_key IN (?`+strings.Repeat(",?", len(macs)-1)+`) GROUP BY client_key`, args...)
 	if err != nil {

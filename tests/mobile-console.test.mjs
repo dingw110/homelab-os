@@ -60,29 +60,48 @@ test("regional overview uses the home origin, fine lines per direction and actua
   assert.deepEqual([0, 1, 16, 36, 64, 100, 1000].map(v => routeCount(v, 100)), [0, 1, 2, 3, 4, 5, 5]);
   const data = {
     window: "1h",
-    summary: { totalDown: 130, totalUp: 30 },
+    // 7 B and 3 connections were blocked. They have no region and are left to the breakdown.
+    summary: { totalDown: 130, totalUp: 37, directDown: 120, directUp: 20, proxyDown: 10, proxyUp: 10, otherDown: 0, otherUp: 7, totalConns: 206, otherConns: 3, directConns: 3, proxyConns: 200 },
     countries: {
-      CN: { direct: 100, proxy: 4, conns: 1 },
-      JP: { direct: 0, proxy: 16, conns: 200 },
+      CN: { direct: 100, proxy: 4, conns: 1, directConns: 1 },
+      JP: { direct: 0, proxy: 16, conns: 200, proxyConns: 200 },
       GOOGLE: { direct: 30, proxy: 0, conns: 1 },
       ZZ: { direct: 10, proxy: 0, conns: 1 },
     },
   };
-  const { rows, unknown } = trafficByRegion(data);
-  assert.equal(unknown, 40);
+  const { rows, unknown, totals } = trafficByRegion(data);
+  assert.deepEqual(unknown, { direct: 40, proxy: 0, total: 40, sharePct: 25, conns: 2, directConns: 2, proxyConns: 0 });
+  assert.deepEqual(totals, { direct: 140, proxy: 20, total: 160, sharePct: 100, conns: 203, directConns: 3, proxyConns: 200 });
+  assert.equal(trafficByRegion({ ...data, countries: { CN: { direct: 100, proxy: 4, conns: 5 } } }).unknown.directConns, undefined, "old rows have no split");
+  assert.equal(trafficByRegion({ ...data, summary: { ...data.summary, totalConns: undefined } }).unknown.conns, undefined);
   assert.deepEqual(rows.map(x => x.code), ["CN", "JP"]);
   const overview = render(TrafficRegions, { data });
   assert.equal(overview.match(/data-route="direct"/g)?.length, 5);
   assert.equal(overview.match(/data-route="proxy"/g)?.length, 3);
   assert.match(overview, /家庭网关/);
   assert.match(overview, /🇨🇳.*中国.*🇯🇵.*日本/s);
-  assert.equal(overview.match(/<th scope="row" class="[^"]*\bfont-normal\b[^"]*"/g)?.length, rows.length);
+  assert.equal(overview.match(/<th scope="row" class="[^"]*\bfont-normal\b[^"]*"/g)?.length, rows.length + 2);
   assert.equal(overview.match(/\p{Regional_Indicator}{2}/gu)?.length, 2);
-  assert.match(overview, /未识别 40 B/);
   assert.doesNotMatch(overview, /GOOGLE|NaN|Infinity/);
+  const cells = html => [...html.matchAll(/<tr.*?<\/tr>/gs)].map(([tr]) => [...tr.matchAll(/<t[hd].*?<\/t[hd]>/gs)].map(([c]) => c.replace(/<[^>]*>/g, "")));
+  assert.deepEqual(cells(overview).slice(-3), [
+    ["🇯🇵日本", "0 B", "16 B", "200"],
+    ["未知地区", "40 B", "0 B", "2"],
+    ["合计", "140 B", "20 B", "203"],
+  ]);
+  const full = render(TrafficRegions, { data: { ...data, dataUpdatedAt: new Date(2026, 0, 2, 3, 4, 5).getTime() }, expandable: true });
+  assert.deepEqual(cells(full)[0], ["服务器地区", "直连", "代理", "占比", "本期新增连接"]);
+  assert.deepEqual(cells(full).slice(-2), [["未知地区", "40 B", "0 B", "25.0%", "2"], ["合计", "140 B", "20 B", "100.0%", "203"]]);
+  assert.match(full, /数据更新于 01-02 03:04:05/);
+  assert.match(full, /目标服务器所在地区/);
+  assert.match(full, /按最终出口判定.*Apple.*代理节点转发/s);
+  assert.match(overview, /数据更新于 —/);
+  const unmeasured = render(TrafficRegions, { data: { ...data, summary: { ...data.summary, totalConns: undefined } }, expandable: true });
+  assert.deepEqual(cells(unmeasured).slice(-2).map(row => row.at(-1)), ["—", "—"]);
   const empty = render(TrafficRegions, { data: { ...data, countries: null } });
   assert.doesNotMatch(empty, /data-route=/);
-  assert.match(empty, /暂无可定位流量.*未识别 160 B/s);
+  assert.deepEqual(cells(empty).slice(1), [["未知地区", "140 B", "20 B", "203"], ["合计", "140 B", "20 B", "203"]]);
+  assert.match(render(TrafficRegions, { data: { window: "1h", summary: {}, countries: null } }), /暂无可定位流量/);
   const many = { ...data, countries: Object.fromEntries(["CN", "US", "JP", "HK", "DE", "FR"].map(k => [k, { direct: 10, proxy: 10, conns: 4 }])) };
   const page = render(TrafficRegions, { data: many });
   assert.equal(page.match(/data-route=/g)?.length, 60);

@@ -2441,7 +2441,7 @@ func TestHotspot_CollectorsServicesClientsHostTelemetry(t *testing.T) {
 	rhcWriteStubBin(t, binDir, "tailscale", `cat <<'EOF'
 {"Version":"1.78.0","BackendState":"Running","Self":{"TailscaleIPs":["100.64.0.1"]},"Peer":{"a":{"Online":true,"CurAddr":"198.51.100.2:41641"},"b":{"Online":true,"CurAddr":""},"c":{"Online":false,"CurAddr":""}}}
 EOF`)
-	rhcWriteStubBin(t, binDir, "ubus", `echo '{"l3_device":"pppoe-wan"}'`)
+	rhcWriteStubBin(t, binDir, "ubus", `echo '{"interface":[{"interface":"wan","l3_device":"pppoe-wan"}]}'`)
 	rhcWriteStubBin(t, binDir, "uci", `
 if [ "$1" = "show" ] && [ "$2" = "sqm" ]; then
   printf "sqm.eth1=queue\nsqm.eth1.interface='pppoe-wan'\nsqm.eth1.enabled='1'\nsqm.eth1.download='500000'\nsqm.eth1.upload='100000'\nsqm.eth1.qdisc='cake'\n"
@@ -2577,7 +2577,6 @@ fi
 		t.Fatal("rounding/max helpers mismatch")
 	}
 	_, _ = readConntrackStats()
-	_, _ = a.cachedWANAddress()
 	_ = a.readSystem(10)
 
 	// --- telemetry.go ---

@@ -407,6 +407,7 @@ const GET: Record<string, Handler> = {
   // Synthetic router data, using documentation addresses.
   "router/status": () => ({
     modem: {
+      manufacturer: "Example", name: "X1-5G", revision: "X1.02", imeiTail: "1234", temperature: 43,
       carriers: [{ technology: "LTE", signal: { BAND: "3", RSRP: "-92" } },
         { technology: "NR5G-NSA", signal: { BAND: "78", "SS-RSRP": "-87", SINR: "18" } }],
       bands: { LTE: ["3"], NR: ["78"] }, prefer: ["4G", "5G"], running: true, rx: 12500000, tx: 340000, failed: [],
@@ -418,6 +419,7 @@ const GET: Record<string, Handler> = {
       static: [{ name: "Demo printer", mac: "02:00:00:00:00:02", ip: "192.0.2.10" }],
     },
   }),
+  "router/imei": () => ({ imei: "000000000001234" }),
   "auth/status": () => ({ ok: true, authEnabled: true, authenticated: true, label: OPERATOR.name, method: "whitelist" }),
   telemetry: ({ q }) => telemetry(q),
   "analytics/traffic": ({ q }) => analytics.traffic(q),

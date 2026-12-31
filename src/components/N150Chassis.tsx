@@ -1,3 +1,4 @@
+import { n150 } from "./chassisModels";
 import { tr } from "../i18n/index.ts";
 import { memo, useEffect, useState, type ReactNode } from "react";
 import { ChassisLead } from "./ChassisLead";
@@ -22,11 +23,10 @@ export const frontKeys = [
   "USB 3.0 #1",
   "USB 3.0 #2",
 ];
-export const rearKeys = ["DC-12V", "ETH0", "ETH1", "ETH2", "ETH3", "ETH4", "ETH5"];
-// Socket centres in the rear panel's viewBox, shared by the artwork, lights and plugs.
-const powerJack = {x:204, y:326};
-const jackX = (index: number) => 280 + index * 92;
-const jackY = 334;
+export const rearKeys = ["DC-12V", ...n150.ports.map(port => port.id)];
+const powerJack = n150.power;
+const jackX = (index: number) => n150.ports[index].x;
+const jackY = n150.ports[0].y;
 const repeat = (n: number, draw: (i: number) => ReactNode) => Array.from({ length: n }, (_, i) => draw(i));
 
 // Precompute the 20 curved vent cutouts as rotated subpaths so the cover plate punches real
@@ -89,7 +89,7 @@ function Rotor({ rpm, still }: { rpm?: number; still?: boolean }) {
     />
   ));
   return (
-    <g transform="translate(480 253) scale(1.18)">
+    <g transform={`translate(${n150.sensors.fan.x} ${n150.sensors.fan.y}) scale(1.18)`}>
       <circle r="180" fill="#030405" />
       {still ? blades : <FanRotor rpm={rpm} radius={172}>{blades}</FanRotor>}
       <circle r="45" fill="url(#bk-head)" />
@@ -217,8 +217,8 @@ function PortLights({port, still = false}: {port?: EthernetPort; still?: boolean
   const colors = fast ? ["#5bf683", "#46e3fc"] : ["#ffbe46", "#5bf683"];
   return (
     <>
-      <LED x={-30} y={20} color={up ? colors[0] : undefined} interval={interval} delay={Number(port?.id.slice(-1) || 0) * 137} />
-      <LED x={30} y={20} color={up ? colors[1] : undefined} />
+      <LED {...n150.leds[0]} color={up ? colors[0] : undefined} interval={interval} delay={Number(port?.id.slice(-1) || 0) * 137} />
+      <LED {...n150.leds[1]} color={up ? colors[1] : undefined} />
     </>
   );
 }

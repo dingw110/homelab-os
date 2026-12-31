@@ -1,0 +1,8 @@
+{
+  "modem_info": [
+    { "key": "manufacturer", "value": "Quectel", "type": "plain_text", "class": "Base Information" },
+    { "key": "name", "value": "RM551E-GL", "type": "plain_text", "class": "Base Information" },
+    { "key": "revision", "value": "RM551EGL00AAR01A01M8G", "type": "plain_text", "class": "Base Information" },
+    { "key": "temperature", "value": "43.5°C", "type": "plain_text", "class": "Base Information" }
+  ]
+}

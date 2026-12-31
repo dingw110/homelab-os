@@ -88,7 +88,7 @@ func (tc *TrafficCollector) pollDeps(a *Agent) traffic.PollDeps {
 				return directFlowKey{Proto: k.Proto, Zone: k.Zone, Src: k.Src, Sport: k.Sport, Dst: k.Dst, Dport: k.Dport}
 			})
 			return traffic.MapSlice(tc.direct.PollDirectFlows(ipToMac, kt, now), func(f DirectFlowEntry) traffic.DirectFlowEntry {
-				return traffic.DirectFlowEntry{Key: f.Key, ClientMAC: f.ClientMAC, SourceIP: f.SourceIP, DestinationIP: f.DestinationIP, DestinationPort: f.DestinationPort, Host: f.Host, Network: f.Network, FirstSeen: f.FirstSeen, TotalDown: f.TotalDown, TotalUp: f.TotalUp, DeltaDown: f.DeltaDown, DeltaUp: f.DeltaUp, IsNew: f.IsNew, IsActive: f.IsActive}
+				return traffic.DirectFlowEntry{Key: f.Key, ClientMAC: f.ClientMAC, SourceIP: f.SourceIP, DestinationIP: f.DestinationIP, DestinationPort: f.DestinationPort, Host: f.Host, Network: f.Network, FirstSeen: f.FirstSeen, TotalDown: f.TotalDown, TotalUp: f.TotalUp, DeltaDown: f.DeltaDown, DeltaUp: f.DeltaUp, IsNew: f.IsNew, IsActive: f.IsActive, Undetermined: f.Undetermined}
 			})
 		}
 	}

@@ -549,7 +549,7 @@ func TestAggregateMergeTrimLiveRankingAndArchiveGaps(t *testing.T) {
 	b2.ProxyDomains["US2"] = map[string]*DomainBucketStat{"c.example": {Down: 5, Conns: 1}}
 
 	merged := mergeBuckets(b1, b2)
-	if len(merged.Domains) != 60 || len(merged.Clients) != 128 || len(merged.Proxies) != 24 || len(merged.Rules) != 40 || len(merged.DstIPs) != 40 {
+	if len(merged.Domains) != 60 || len(merged.Clients) != 128 || len(merged.Proxies) != 29 || len(merged.Rules) != 46 || len(merged.DstIPs) != 40 {
 		t.Fatalf("trim limits not enforced: dom=%d cli=%d prx=%d rul=%d dip=%d", len(merged.Domains), len(merged.Clients), len(merged.Proxies), len(merged.Rules), len(merged.DstIPs))
 	}
 	if !merged.DomainsTruncated {

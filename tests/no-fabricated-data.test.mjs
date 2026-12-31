@@ -198,7 +198,7 @@ test("WAN rates and port roles follow netifd, including DHCP on eth1", () => {
   });
   assert.equal(live.router.wan1DownMbps, 12);
   assert.equal(live.router.wan1UpMbps, 3);
-  assert.equal(live.router.ispName, "WAN (DHCP) / 192.0.2.4");
+  assert.equal(live.router.ispName, "WAN (DHCP)");
   assert.equal(live.ports[0].role, "LAN");
   assert.equal(live.ports[1].label, "ETH1 / WAN");
   const offline = mergeLiveTelemetry(live, { system: {}, ports: [ports[0]] });
@@ -209,4 +209,25 @@ test("WAN rates and port roles follow netifd, including DHCP on eth1", () => {
     system: { wanOnline: false, wanProto: "dhcp", wanIp: "192.0.2.4" },
   });
   assert.equal(down.router.ispName, "WAN 未连接");
+});
+
+test("the uplink is named after the active interface, and cellular ones as 5G", () => {
+  const system = { wanOnline: true, wanInterface: "USB", wanCellular: true, wanProto: "dhcp", wanIp: "192.0.2.4" };
+  const ports = [
+    { id: "eth1", status: "down", ratesValid: false },
+    { id: "wwan0_1", status: "up", rxMbps: 40, txMbps: 5, ratesValid: true, wan: true },
+  ];
+  const live = mergeLiveTelemetry(createLiveBaseSnapshot(), { system, ports });
+  assert.equal(live.router.uplinkName, "5G (USB)");
+  assert.equal(live.router.publicState, "5G (USB) DHCP");
+  assert.equal(live.router.ispName, "5G (USB) DHCP");
+  assert.equal(live.router.wan1DownMbps, 40);
+  const [eth1, modem] = live.ports;
+  assert.equal(eth1.label, "ETH1 / LAN");
+  assert.deepEqual([modem.label, modem.vlanLabel, modem.connectedTo], ["WWAN0_1 / 5G (USB)", "5G (USB)", "上联 5G (USB)"]);
+
+  const down = mergeLiveTelemetry(live, { system: { ...system, wanOnline: false } });
+  assert.equal(down.router.publicState, "5G (USB) 未连接");
+  const wired = mergeLiveTelemetry(live, { system: { wanOnline: true, wanInterface: "wan2", wanProto: "pppoe" } });
+  assert.equal(wired.router.publicState, "wan2 (PPPoE)");
 });

@@ -640,8 +640,11 @@ func TestWanISPClassificationAndCachePaths(t *testing.T) {
 
 func TestStateControlAPIsAndPersistence(t *testing.T) {
 	dir := t.TempDir()
-	now := time.Date(2026, 12, 20, 15, 0, 0, 0, cstZone)
-	curMonth := now.In(cstZone).Format("2006-01")
+	// New reads the real clock, so the seeded month must be the current one.
+	// The busy window needs a daytime hour.
+	today := time.Now().In(cstZone)
+	now := time.Date(today.Year(), today.Month(), today.Day(), 15, 0, 0, 0, cstZone)
+	curMonth := now.Format("2006-01")
 
 	// Seed autopilot.json with >80 events, monthlyBytes, laneLocks, hostProtoOverride.
 	var evs []DecisionEvent

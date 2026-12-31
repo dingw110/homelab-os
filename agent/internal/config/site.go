@@ -76,6 +76,8 @@ type RoomMapping struct {
 // SiteConfig holds all deployment-specific network, hardware, and room topology settings.
 // Loaded from <DataDir>/site.json; defaults are strictly neutral and fail-closed with zero private values.
 type SiteConfig struct {
+	DeviceModel      string                 `json:"deviceModel,omitempty"`
+	RouterMode       *bool                  `json:"routerMode,omitempty"`
 	WANReconnect     string                 `json:"wanReconnect,omitempty"`
 	ProxyDelayTest   string                 `json:"proxyDelayTest,omitempty"`
 	CronWrites       bool                   `json:"cronWrites,omitempty"`
@@ -205,7 +207,7 @@ func LoadFromFile(path string) (*SiteConfig, error) {
 	if cfg.ProxyDelayTest != "off" && cfg.ProxyDelayTest != "leaf" {
 		return nil, fmt.Errorf("invalid proxyDelayTest")
 	}
-	if !ValidInterfaceName(cfg.WANInterface) {
+	if !cfg.AutoWAN() && !ValidInterfaceName(cfg.WANInterface) {
 		return nil, fmt.Errorf("invalid wanInterface %q", cfg.WANInterface)
 	}
 	if cfg.WAN6Interface != "" && !ValidInterfaceName(cfg.WAN6Interface) {
@@ -236,7 +238,6 @@ func (s *SiteConfig) normalize() {
 	}
 	s.WANInterface = strings.TrimSpace(s.WANInterface)
 	s.WAN6Interface = strings.TrimSpace(s.WAN6Interface)
-	s.WANInterface = s.WANName()
 	s.HostName = strings.TrimSpace(s.HostName)
 	s.RouterLabel = strings.TrimSpace(s.RouterLabel)
 	if s.RouterLabel == "" {

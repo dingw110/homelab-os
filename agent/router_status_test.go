@@ -50,11 +50,11 @@ func TestRouterFixtures(t *testing.T) {
 		return nil, nil
 	}
 	s := collectRouter(&config.ModemConfig{Backend: "qmodem", Section: "2_1"}, run, routerSample(t, "dhcp-leases.txt"), time.Unix(1798722645, 0))
-	if strings.Join(methods, ",") != "cell_info,get_lockband,get_network_prefer,get_stats,dial_status" {
+	if strings.Join(methods, ",") != "cell_info,base_info,sim_info,get_lockband,get_network_prefer,get_stats,dial_status" {
 		t.Fatal(methods)
 	}
 	m := s.Modem
-	if m == nil || len(m.Carriers) != 2 || !m.Carriers[1].CA || m.Carriers[0].Signal["RSRP"] != "-87" || m.Carriers[0].Signal["BAND"] != "41 / 28" {
+	if m == nil || m.Temperature == nil || *m.Temperature != 43.5 || len(m.Carriers) != 2 || !m.Carriers[1].CA || m.Carriers[0].Signal["RSRP"] != "-87" || m.Carriers[0].Signal["BAND"] != "41 / 28" {
 		t.Fatal("missing primary or aggregated carrier readings")
 	}
 	if len(m.Failed) > 0 || len(m.Bands["NR"]) == 0 || len(m.Prefer) != 2 || m.Running == nil || !*m.Running || m.RX == nil || m.TX == nil || *m.RX != 70110815 || *m.TX != 453327612 {
@@ -67,7 +67,7 @@ func TestRouterFixtures(t *testing.T) {
 		t.Fatal("unexpected DHCP pool or lease counts")
 	}
 	b, _ := json.Marshal(s)
-	for _, private := range []string{"cell id", "physical cell id", "arfcn", "tac", "100000001", "101 / 102", "99999991", "99999992", "000001", "secret-test", "dns_redirect", "password", "imei", "imsi", "iccid", "phone"} {
+	for _, private := range []string{"cell id", "physical cell id", "arfcn", "tac", "100000001", "101 / 102", "99999991", "99999992", "000001", "secret-test", "dns_redirect", "password", "000000000001234", `"imei"`, "imsi", "iccid", "phone"} {
 		if strings.Contains(strings.ToLower(string(b)), private) {
 			t.Fatal(private)
 		}
@@ -91,7 +91,7 @@ func TestRouterDisabledAndErrors(t *testing.T) {
 		}
 	}
 	m := readModem("2_1", run)
-	if len(m.Failed) != 5 || m.Running != nil || m.TX != nil {
+	if len(m.Failed) != 7 || m.Running != nil || m.TX != nil {
 		t.Fatalf("unexpected modem results, failed methods %v", m.Failed)
 	}
 	if !m.decodeCells([]byte(`{"modem_info":[{"key":"NR5G-SA RSRP","value":-94},{"key":"SS-RSRP","value":-91},{"key":"IMEI","value":"secret-test"}]}`)) || len(m.Carriers) != 2 || m.Carriers[0].Signal["RSRP"] != "-94" || m.Carriers[1].Signal["SS-RSRP"] != "-91" {

@@ -181,7 +181,7 @@ func TestLiveRankingPreservesTotalsAndTies(t *testing.T) {
 	var inputs []liveConnection
 	var sum uint64
 	for i := 0; i < 750; i++ {
-		c := liveConnection{ID: fmt.Sprintf("%04d", i), Download: uint64((i*7)%128) << 20, Upload: 1 << 20}
+		c := liveConnection{ID: fmt.Sprintf("%04d", i), Chains: []string{"DIRECT"}, Download: uint64((i*7)%128) << 20, Upload: 1 << 20}
 		c.Metadata.Host = "host-" + c.ID
 		c.Metadata.SourceIP = fixtureIP
 		inputs = append(inputs, c)

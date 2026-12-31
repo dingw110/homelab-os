@@ -17,7 +17,41 @@ type candidateFlow struct {
 	mac, srcStr string
 	ct          parsedConntrackFlow
 	owned       bool
+	uncertain   bool // UDP that nothing proves to bypass the proxy core
 }
+
+// udpSource identifies a UDP session of the proxy core. One session can reach
+// many destinations, and the core lists only one of them.
+type udpSource struct {
+	addr netip.Addr
+	port uint16
+}
+
+// Conntrack flows outlive the session in the core's list by a few polls.
+const udpSessionGrace = 30 * time.Second
+
+func (t *DirectGatewayTracker) refreshUDPSessionsLocked(tuples map[DirectFlowKey]struct{}, now time.Time) {
+	if t.udpSessions == nil {
+		t.udpSessions = make(map[udpSource]time.Time, 32)
+	}
+	for k := range tuples {
+		if k.Proto == 17 {
+			t.udpSessions[udpSource{k.Src, k.Sport}] = now
+		}
+	}
+	for src, last := range t.udpSessions {
+		if now.Sub(last) > udpSessionGrace {
+			delete(t.udpSessions, src)
+		}
+	}
+}
+
+// Source translation supports bypass attribution only after ruling out core ownership.
+func (ct *parsedConntrackFlow) natForwarded() bool {
+	return ct.replyDst.IsValid() && ct.replyDst.Is4() && ct.replyDst != ct.origSrc && !tunPrefix.Contains(ct.replyDst)
+}
+
+var tunPrefix = netip.MustParsePrefix("198.18.0.0/15")
 
 func conntrackLine(data []byte, atEOF bool) (int, []byte, error) {
 	if atEOF && len(data) > 0 && bytes.IndexByte(data, '\n') < 0 {
@@ -45,6 +79,7 @@ func (t *DirectGatewayTracker) PollDirectFlows(
 	t.refreshRouterNetLocked(now)
 	t.refreshBypassedMACsLocked(now)
 	t.ingestDnsmasqLogLocked(ipToMac, now)
+	t.refreshUDPSessionsLocked(mihomoTuples, now)
 
 	ipAddrToStr, bypassedAddrToMAC := t.buildBypassedAddrMapsLocked(ipToMac)
 
@@ -157,10 +192,10 @@ func (t *DirectGatewayTracker) scanConntrackCandidatesLocked(
 		if !ok || ct.mark == 129 { // Nikki TUN
 			continue
 		}
-		if _, isRouterLAN := t.routerLANAddrs[ct.replySrc]; isRouterLAN {
-			if ct.replySport == 7891 || ct.replySport == 7892 || ct.replySport == 1053 || ct.origDport == 53 {
-				continue
-			}
+		_, self := t.selfAddrs[ct.replySrc]
+		if _, local := t.routerLANAddrs[ct.replySrc]; self || local || ct.replySrc.IsLoopback() {
+			// A local redirect can use any core port.
+			continue
 		}
 		if t.isLocalOrSpecialDestLocked(ct.origDst) {
 			continue
@@ -177,12 +212,23 @@ func (t *DirectGatewayTracker) scanConntrackCandidatesLocked(
 			unzoned.Zone = 0
 			_, owned = mihomoTuples[unzoned]
 		}
+		uncertain := false
+		if !owned && ct.proto == 17 {
+			if _, session := t.udpSessions[udpSource{ct.origSrc, ct.origSport}]; session {
+				// A shared socket can also send directly to a different peer.
+				uncertain = ct.natForwarded() && ct.replySrc == ct.origDst
+				owned = !uncertain
+			} else {
+				// A rewritten destination may be a redirect to an unknown local address.
+				uncertain = ct.replySrc != ct.origDst || (t.nikkiConfigMissing && !ct.natForwarded())
+			}
+		}
 		srcStr := ipAddrToStr[ct.origSrc]
 		if srcStr == "" {
 			srcStr = ct.origSrc.String()
 		}
 		candidates = append(candidates, candidateFlow{
-			key: fk, owned: owned, mac: mac, srcStr: srcStr, ct: ct,
+			key: fk, owned: owned, uncertain: uncertain, mac: mac, srcStr: srcStr, ct: ct,
 		})
 	}
 	return candidates, totalCount, perIP, sc.Err()
@@ -217,6 +263,15 @@ func (t *DirectGatewayTracker) reconcileDirectFlowsLocked(
 		prev.owned = prev.owned || c.owned
 		if prev.owned {
 			continue
+		}
+		if c.uncertain && isNew {
+			// The session may be missing from the core's list just now. Keep the
+			// bytes for the next poll instead of counting them twice.
+			prev.pending, prev.down, prev.up = true, 0, 0
+			continue
+		}
+		if prev.pending {
+			prev.pending, isNew = false, true
 		}
 
 		isActive := false
@@ -325,6 +380,7 @@ func buildDirectFlowEntry(c candidateFlow, prev *directFlowState, dDown, dUp uin
 		DeltaUp:         dUp,
 		IsNew:           isNew,
 		IsActive:        isActive,
+		Undetermined:    c.uncertain,
 	}
 }
 

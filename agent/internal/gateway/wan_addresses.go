@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"net"
 	"net/netip"
@@ -36,38 +35,18 @@ type WANAssignment struct {
 // ParseWANAssignment extracts the active WAN IPv4 and delegated IPv6 prefix from a netifd dump.
 // An interface address (including the WAN's own global IPv6 address) is not a delegated prefix.
 func ParseWANAssignment(raw []byte, session string, site *config.SiteConfig) WANAssignment {
-	var status struct {
-		Interfaces []struct {
-			Name string `json:"interface"`
-			WANStatus
-			Prefixes []struct {
-				Address   string `json:"address"`
-				Mask      int    `json:"mask"`
-				Valid     *int64 `json:"valid"`
-				Preferred *int64 `json:"preferred"`
-			} `json:"ipv6-prefix"`
-		} `json:"interface"`
-	}
-	if json.Unmarshal(raw, &status) != nil || session == "" {
-		return WANAssignment{}
-	}
-	var wan WANStatus
-	for _, nic := range status.Interfaces {
-		if nic.Name == site.WANName() {
-			wan = nic.WANStatus
-			break
-		}
-	}
+	nics := parseNetifdDump(raw)
+	wan := resolveUplink(nics, site, unplugged)
 	out := WANAssignment{Session: session, IP: wan.IPv4(), Protocol: wan.Proto}
-	if out.IP == "" {
+	if session == "" || out.IP == "" {
 		return WANAssignment{}
 	}
 	bestPriority := 0
-	for _, nic := range status.Interfaces {
+	for _, nic := range nics {
 		if !nic.Up || nic.L3Device != wan.L3Device {
 			continue
 		}
-		if priority := site.WAN6Priority(nic.Name); priority > 0 && priority >= bestPriority {
+		if priority := site.WAN6Priority(wan.Name, nic.Name); priority > 0 && priority >= bestPriority {
 			for _, pd := range nic.Prefixes {
 				if pd.Mask < 1 || pd.Mask > 128 || (pd.Valid != nil && *pd.Valid == 0) || (pd.Preferred != nil && *pd.Preferred == 0) {
 					continue
@@ -97,16 +76,8 @@ func readWANAssignment(ctx context.Context, boot string, site *config.SiteConfig
 	if err != nil || nic.Flags&net.FlagUp == 0 {
 		return WANAssignment{}
 	}
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	cmd := sysx.Command(ctx, "ubus", "call", "network.interface", "dump")
-	pipe, err := cmd.StdoutPipe()
-	if err != nil || cmd.Start() != nil {
-		return WANAssignment{}
-	}
-	raw, err := io.ReadAll(io.LimitReader(pipe, 256<<10))
-	_ = pipe.Close()
-	if cmd.Wait() != nil || err != nil {
+	raw, err := readNetifdDump(ctx)
+	if err != nil {
 		return WANAssignment{}
 	}
 	// A service restart keeps the existing kernel link. A new PPP link gets

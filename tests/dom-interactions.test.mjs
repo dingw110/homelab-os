@@ -1109,6 +1109,187 @@ test("DOM15: switching the proxy statistics period keeps the old figures until t
   container.remove();
 });
 
+test("DOM15b: the proxy statistics leave the loading state on an empty report and on a request that never answers", async (t) => {
+  const { ProxyOverviewTab } = await vite.ssrLoadModule("/src/features/proxy/ProxyOverviewTab.tsx");
+  const { createLiveBaseSnapshot } = await vite.ssrLoadModule("/src/engine/telemetryNormalize.ts");
+  const noop = async () => {};
+  const flush = (fn) => act(async () => { fn?.(); await new Promise((r) => setTimeout(r, 15)); });
+  const deadlines = [];
+  t.mock.method(AbortSignal, "timeout", (ms) => {
+    const ctrl = new AbortController();
+    deadlines.push({ ms, expire: () => ctrl.abort(new DOMException("timed out", "TimeoutError")) });
+    return ctrl.signal;
+  });
+  t.mock.method(console, "warn", () => {});
+  let reply;
+  t.mock.method(globalThis, "fetch", (_url, init) => new Promise((resolve, reject) => {
+    reply = (body) => resolve(Response.json(body));
+    init.signal.addEventListener("abort", () => reject(init.signal.reason));
+  }));
+  // What the agent sends before any traffic was recorded, without a country database.
+  const empty = {
+    ok: true, window: "24h", countries: null, countryRates: null, countryRatesAt: 0,
+    summary: { proxyUp: 0, proxyDown: 0, directUp: 0, directDown: 0, totalUp: 0, totalDown: 0 },
+    topDomains: [], topRules: [], topProxies: [], topClients: [], appInsights: { categories: [], timeline: [] },
+  };
+  for (const compact of [false, true]) {
+    for (const [finish, shown] of [
+      [() => reply(empty), /目标服务器所在地区/],
+      [() => { assert.equal(deadlines.at(-1).ms, 15_000); deadlines.at(-1).expire(); }, /该时段统计暂不可用/],
+    ]) {
+      const container = document.createElement("div");
+      document.body.appendChild(container);
+      const root = createRoot(container);
+      await flush(() => root.render(createElement(ProxyOverviewTab, {
+        snap: createLiveBaseSnapshot(), compact, totalRules: 0, busyAction: null,
+        onSubTabChange: noop, onChangeMode: noop, onRunDelayTest: noop, onInspectFlows: noop,
+      })));
+      assert.match(container.textContent, /正在加载…/);
+      await flush(finish);
+      assert.doesNotMatch(container.textContent, /正在加载…/);
+      assert.match(container.textContent, shown);
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  }
+});
+
+test("DOM15c: the region panel refreshes while visible, and a failed refresh keeps the last figures", async (t) => {
+  const { ProxyOverviewTab } = await vite.ssrLoadModule("/src/features/proxy/ProxyOverviewTab.tsx");
+  const { createLiveBaseSnapshot } = await vite.ssrLoadModule("/src/engine/telemetryNormalize.ts");
+  const noop = async () => {};
+  const flush = (fn) => act(async () => { fn?.(); await new Promise((r) => setTimeout(r, 15)); });
+  let minute;
+  const later = window.setTimeout;
+  t.mock.method(window, "setTimeout", (fn, ms, ...rest) => {
+    if (ms !== 60_000) return later.call(window, fn, ms, ...rest);
+    minute = fn;
+    return 0;
+  });
+  let hidden = false;
+  Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
+  t.after(() => delete document.hidden);
+  const replies = [[1, 200], [2, 200], [3, 500], [4, 200]];
+  let calls = 0;
+  t.mock.method(globalThis, "fetch", async (url) => {
+    if (!String(url).includes("analytics/traffic")) return Response.json({ ok: true });
+    const [n, status] = replies[calls++];
+    return Response.json({
+      ok: true, window: "24h", countries: { JP: { direct: 0, proxy: n * 1024, conns: 0 } },
+      summary: { proxyUp: 0, proxyDown: n * 1024, directUp: 0, directDown: 0, totalUp: 0, totalDown: n * 1024, totalConns: 0 },
+      routes: [
+        { id: "clash", down: 0, up: 0, total: 0, conns: 0 },
+        { id: "exit", group: "Video", down: n * 1024, up: 0, total: n * 1024, conns: 0 },
+        { id: "shortlived", down: 0, up: 0, total: 0 },
+      ],
+      topDomains: [
+        { key: "both.example", down: 1, up: 1, total: 2, conns: 0, egress: "Node-X", isProxy: true, mixed: true },
+        { key: "blocked.example", down: 1, up: 1, total: 2, conns: 1, egress: "REJECT-DROP", isProxy: false },
+        { key: "unknown.example", down: 1, up: 1, total: 2, conns: 1, egress: "UNKNOWN", isProxy: false },
+      ],
+      topRules: [], topProxies: [], topClients: [],
+    }, { status });
+  });
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  const total = () => container.querySelector('[aria-label="最终去向"] tfoot').textContent;
+  await flush(() => root.render(createElement(ProxyOverviewTab, {
+    snap: createLiveBaseSnapshot(), compact: false, totalRules: 0, busyAction: null,
+    onSubTabChange: noop, onChangeMode: noop, onRunDelayTest: noop, onInspectFlows: noop,
+  })));
+  assert.match(total(), /1\.0 KB/);
+  await flush(() => minute());
+  assert.match(total(), /2\.0 KB/);
+  await flush(() => minute());
+  assert.equal(calls, 3);
+  assert.match(total(), /2\.0 KB/, "a failed refresh keeps the figures");
+  assert.doesNotMatch(container.textContent, /该时段统计暂不可用/);
+
+  const go = (state) => flush(() => { hidden = state; document.dispatchEvent(new window.Event("visibilitychange")); });
+  await go(true);
+  assert.equal(calls, 3, "nothing is requested while hidden");
+  await go(false);
+  assert.match(total(), /4\.0 KB/, "returning to the page refreshes at once");
+
+  // A recorded zero is a number, a missing count is a dash.
+  const lines = [...container.querySelectorAll('[aria-label="最终去向"] tbody tr')].map((tr) => [...tr.cells].map((c) => c.textContent.trim()));
+  assert.deepEqual(lines.map((l) => [l[0], l[2], l.at(-1)]), [
+    ["OpenClash 直连（DIRECT）", "0 B", "0"], ["代理：Video", "4.0 KB", "0"], ["未归属的短时流量", "0 B", "—"],
+  ]);
+  const ranks = [...container.querySelectorAll(".u5-ranks tbody tr")].map((tr) => {
+    const badge = tr.querySelector(".u5-badge");
+    const bar = tr.querySelector('[style*="background"]');
+    return [badge.textContent.trim(), badge.className.match(/bg-\[var\(--u5-([\w-]+)\)\]/)[1], bar.getAttribute("style").match(/--u5-([\w-]+)/)[1], tr.cells[5].textContent];
+  });
+  assert.deepEqual(ranks, [
+    ["混合", "subtle", "ink-2", "0"],
+    ["REJECT-DROP", "bad-soft", "bad", "1"],
+    ["未确定", "subtle", "ink-3", "1"],
+  ]);
+  await act(async () => root.unmount());
+  container.remove();
+});
+
+test("DOM15d: the breakdown folds small exit groups and still adds up to the period", async () => {
+  const { RouteBreakdown } = await vite.ssrLoadModule("/src/features/proxy/RouteBreakdown.tsx");
+  const exits = Array.from({ length: 10 }, (_, i) => ({ id: "exit", group: `G${i}`, down: 10 - i, up: 0, total: 10 - i, conns: 1 }));
+  const routes = [
+    { id: "clash", down: 20, up: 0, total: 20, conns: 2 }, { id: "bypass", down: 5, up: 0, total: 5, conns: 1 }, ...exits,
+    { id: "blocked", down: 0, up: 3, total: 3, conns: 4 }, { id: "undetermined", down: 1, up: 0, total: 1, conns: 1 },
+    { id: "unsourced", down: 2, up: 0, total: 2, conns: 1 }, { id: "shortlived", down: 9, up: 0, total: 9 },
+  ];
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  await act(async () => root.render(createElement(RouteBreakdown, { data: { routes, summary: { totalDown: 92, totalUp: 3, totalConns: 19 } } })));
+  const rows = [...container.querySelectorAll("tr")].slice(1).map((tr) => [...tr.cells].map((c) => c.textContent.trim()));
+  assert.deepEqual(rows.map((r) => r[0]), [
+    "OpenClash 直连（DIRECT）", "绕过 OpenClash（内核转发）", ...exits.slice(0, 8).map((e) => `代理：${e.group}`), "其他 2 个出口组",
+    "已拦截", "未确定", "来源未确定", "未归属的短时流量", "合计",
+  ]);
+  const bytes = rows.map((r) => Number(r[2].replace(" B", "")));
+  assert.equal(bytes.slice(0, -1).reduce((a, b) => a + b), bytes.at(-1));
+  assert.deepEqual(rows[10].slice(2), ["3 B", "3.2%", "2"]);
+  await act(async () => root.unmount());
+});
+
+test("DOM15e: flows that may belong to OpenClash are not listed as bypassing it", async () => {
+  const { ProxyFlowsTab } = await vite.ssrLoadModule("/src/features/proxy/ProxyFlowsTab.tsx");
+  const { createLiveBaseSnapshot, mergeLiveTelemetry } = await vite.ssrLoadModule("/src/engine/telemetryNormalize.ts");
+  const flow = { id: "gw:1", source: "gateway", sourceIp: "192.0.2.10", host: "bypass.example", port: 443, network: "TCP", rule: "GatewayDirect", rulePayload: "内核直连", egress: "DIRECT", downloadMb: 1, uploadMb: 1 };
+  const flows = [flow, { ...flow, id: "gw:2", host: "maybe.example", network: "UDP", rule: "Undetermined", rulePayload: "来源未确定", egress: "UNKNOWN" }, { ...flow, id: "m:1", source: "mihomo", host: "drop.example", egress: "REJECT-DROP" }];
+  const snap = mergeLiveTelemetry(createLiveBaseSnapshot(), {
+    timestamp: 1000, system: {}, ports: [], clients: [], mihomo: { online: true, connections: 3, mihomoConnections: 1, undeterminedConnections: 1, flows },
+  }, true);
+  assert.deepEqual(snap.flows.map((f) => f.action), ["allow", "unknown", "block"]);
+  const noop = async () => {};
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  await act(async () => root.render(createElement(ProxyFlowsTab, { snap, compact: false, flowQuery: "", onFlowQueryChange: noop, onSubTabChange: noop, onTerminateFlow: noop })));
+  const pick = async (label) => act(async () => [...container.querySelectorAll('[role="tab"]')].find((b) => b.textContent === label).click());
+  await pick("绕过 OpenClash 1");
+  assert.match(container.querySelector("tbody").textContent, /bypass\.example/);
+  assert.doesNotMatch(container.querySelector("tbody").textContent, /maybe\.example/);
+  await pick("来源未确定 1");
+  assert.match(container.querySelector("tbody").textContent, /maybe\.example/);
+  assert.doesNotMatch(container.querySelector("tbody").textContent, /bypass\.example/);
+  await act(async () => root.unmount());
+  container.remove();
+});
+
+test("DOM15f: a device's domains keep mixed, blocked and undetermined apart across slots", async () => {
+  const { aggregateClientDomains } = await vite.ssrLoadModule("/src/features/clients/useClientLogs.ts");
+  const dom = (h, e, p, mx) => ({ h, d: 1, u: 0, c: 1, e, p, mx });
+  const slots = [
+    { label: "a", domains: [dom("both", "DIRECT"), dom("marked", "DIRECT", true, true), dom("ads", "REJECT"), dom("late", "UNKNOWN"), dom("plain", "DIRECT")] },
+    { label: "b", domains: [dom("both", "Node", true), dom("marked", "DIRECT"), dom("ads", "REJECT"), dom("late", "Node", true), dom("plain", "REJECT")] },
+  ];
+  assert.deepEqual(Object.fromEntries(aggregateClientDomains(slots).map((r) => [r.host, r.tone])), {
+    both: "mixed", marked: "mixed", ads: "blocked", late: "proxy", plain: "direct",
+  });
+});
+
 test("DOM16: ProxyNodeTreeSelect measures upward space from target bar, clamps tight viewports, and restores focus on Escape", async () => {
   const { ProxyNodeTreeSelect } = await vite.ssrLoadModule("/src/features/speed/SpeedNodeSelector.tsx");
   const container = document.createElement("div");

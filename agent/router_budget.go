@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"homelab-agent/internal/config"
-	"homelab-agent/internal/sysx"
 	"log"
 	"os"
 	"path/filepath"
@@ -19,8 +18,6 @@ var routerDataDir = "/var/lib/homelab-agent"
 var (
 	routerGOOS            = runtime.GOOS
 	routerExecutable      = os.Executable
-	routerOpenWrtRelease  = "/etc/openwrt_release"
-	routerInitScriptPath  = "/etc/init.d/homelab-agent"
 	routerCgroupBudgetDir = "/sys/fs/cgroup/homelab-agent"
 	routerMountedPathsFn  = func() map[string]bool { return mountedPaths() }
 	routerEnterBudgetFn   = enterBudget
@@ -30,19 +27,6 @@ var (
 func sameCleanPath(a, b string) bool {
 	a, b = strings.TrimSpace(a), strings.TrimSpace(b)
 	return a != "" && b != "" && filepath.Clean(a) == filepath.Clean(b)
-}
-
-func isInstalledRouterEnv(dataDir string) bool {
-	if strings.TrimSpace(os.Getenv("HOMELAB_ROUTER_MODE")) == "1" {
-		return true
-	}
-	if _, err := os.Stat(routerOpenWrtRelease); err == nil {
-		return true
-	}
-	if initDir := sysx.InitScriptDataDir(routerInitScriptPath); initDir != "" && sameCleanPath(dataDir, initDir) {
-		return true
-	}
-	return false
 }
 
 func routerStorageMountForSite(site *config.SiteConfig, dataDir string) string {
@@ -110,11 +94,9 @@ func prepareRouter(cfg Config) error {
 	}
 	if expectedDir := site.RouterDataDirPath(); expectedDir != "" {
 		routerDataDir = filepath.Clean(expectedDir)
-	} else if cfg.DataDir != "" && isInstalledRouterEnv(cfg.DataDir) {
-		routerDataDir = filepath.Clean(cfg.DataDir)
-		log.Printf("WARN: site.json missing or omits routerDataDir; binding routerDataDir=%s to preserve router protection (cgroup/guardian/policy6)", routerDataDir)
 	}
 	if !sameCleanPath(cfg.DataDir, routerDataDir) {
+		log.Printf("WARN: router protection disabled because -data=%q differs from routerDataDir=%q", cfg.DataDir, routerDataDir)
 		return nil
 	}
 	if primaryMount := routerStorageMountForSite(site, cfg.DataDir); primaryMount != "" && !routerMountedPathsFn()[filepath.Clean(primaryMount)] {
@@ -159,4 +141,11 @@ func enterBudget(dir string, pid int) error {
 		}
 	}
 	return nil
+}
+
+// All privileged background workers share the installation check.
+func startRouterWorker(start func(func()), work func()) {
+	if installedRouter {
+		start(work)
+	}
 }

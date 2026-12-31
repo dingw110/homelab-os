@@ -115,13 +115,27 @@ func (c *routerStatusCache) refresh(f *routerFlight, lifetime context.Context, c
 }
 
 func (a *Agent) collectStatus(ctx context.Context) routerSnapshot {
+	// A hung modem may not use up the time of the Wi-Fi and DHCP reads.
+	modemCtx, stop := context.WithTimeout(ctx, 7*time.Second)
+	defer stop()
+	local, modem := commandWithin(ctx, 2*time.Second), commandWithin(modemCtx, 2*time.Second)
 	run := func(name string, args ...string) ([]byte, error) {
-		child, stop := context.WithTimeout(ctx, 2*time.Second)
-		defer stop()
-		return sysx.Command(child, name, args...).Output()
+		if name == "ubus" {
+			return modem(name, args...)
+		}
+		return local(name, args...)
 	}
 	leases, _ := os.ReadFile("/tmp/dhcp.leases")
 	return collectRouter(a.siteConfig().Modem, run, leases, time.Now())
+}
+
+// commandWithin runs local commands, each with its own time limit.
+func commandWithin(ctx context.Context, limit time.Duration) localCommand {
+	return func(name string, args ...string) ([]byte, error) {
+		child, stop := context.WithTimeout(ctx, limit)
+		defer stop()
+		return sysx.Command(child, name, args...).Output()
+	}
 }
 
 func collectRouter(cfg *config.ModemConfig, run localCommand, leases []byte, now time.Time) routerSnapshot {

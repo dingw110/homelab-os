@@ -69,7 +69,7 @@ func (a *Agent) routes() http.Handler {
 		switch r.URL.Path {
 		case "/api/v1/telemetry":
 			a.life.lastUIHit.Store(time.Now().UnixMilli())
-		case "/api/v1/gateway/exposure", "/api/v1/dhcp/ledger", "/api/v1/gateway/wan-events":
+		case "/api/v1/gateway/exposure", "/api/v1/dhcp/ledger", "/api/v1/gateway/wan-events", "/api/v1/router/imei":
 			slots = gatewaySlots
 		case "/api/v1/analytics/traffic", "/api/v1/clients/audit", "/api/v1/security/radar":
 			slots = historySlots

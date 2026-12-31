@@ -211,20 +211,18 @@ func main() {
 		log.Fatal(err)
 	}
 	agent := NewAgent(cfg)
-	if installedRouter {
-		agent.startWorker(func() {
-			for agent.life.ctx.Err() == nil {
-				if err := serveRescue(agent.life.ctx); err != nil {
-					log.Printf("recovery endpoint unavailable: %v", err)
-				}
-				select {
-				case <-agent.life.ctx.Done():
-					return
-				case <-time.After(30 * time.Second):
-				}
+	startRouterWorker(agent.startWorker, func() {
+		for agent.life.ctx.Err() == nil {
+			if err := serveRescue(agent.life.ctx); err != nil {
+				log.Printf("recovery endpoint unavailable: %v", err)
 			}
-		})
-	}
+			select {
+			case <-agent.life.ctx.Done():
+				return
+			case <-time.After(30 * time.Second):
+			}
+		}
+	})
 
 	log.Printf("homelab-agent v%s listening on %s (static=%s, mihomo=%s)", AgentVersion, cfg.ListenAddr, cfg.StaticDir, cfg.MihomoURL)
 	srv := &http.Server{

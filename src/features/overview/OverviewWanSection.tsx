@@ -285,7 +285,7 @@ export function OverviewWanSection({
           value={sidebarTab}
           onChange={onSidebarTabChange}
           options={[
-            { id: "wan1", label: "WAN1" },
+            { id: "wan1", label: snap.router.uplinkName },
             { id: "tailscale", label: "Tailscale" },
           ]}
         />
@@ -293,7 +293,7 @@ export function OverviewWanSection({
         {sidebarTab === "wan1" ? (
           <div className="flex flex-col text-[length:var(--u5-fs-sm)]">
             <div className="flex items-center justify-between gap-3 py-[3px]">
-              <span className="shrink-0 whitespace-nowrap text-[var(--u5-ink-2)]">WAN IPv4</span>
+              <span className="shrink-0 whitespace-nowrap text-[var(--u5-ink-2)]">IPv4</span>
               <span className="u5-mono truncate text-right font-medium text-[var(--u5-ink)]">{snap.router.wanIp || "-"}</span>
             </div>
             <div className="flex items-center justify-between gap-3 py-[3px]">

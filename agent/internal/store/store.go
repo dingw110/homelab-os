@@ -25,11 +25,12 @@ const (
 	GranularityHour   = 3600
 
 	CurrentConfigSchemaVersion  = 2
-	CurrentMetricsSchemaVersion = 2
+	CurrentMetricsSchemaVersion = 3
 )
 
 // ErrSchemaTooNew is returned when a database file on disk was created by a
 // newer binary (rollback protection) and cannot be safely opened for writes.
+// To downgrade, restore a pre-upgrade backup. Never lower user_version manually.
 var ErrSchemaTooNew = errors.New("store: database schema version is newer than this binary")
 
 type dbHandle struct {

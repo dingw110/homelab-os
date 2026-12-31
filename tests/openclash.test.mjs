@@ -18,7 +18,7 @@ test.after(() => vite.close());
 test("OpenClash keeps fixed and fallback groups visible and preserves small byte counts", async () => {
   const { mergeLiveTelemetry } = await vite.ssrLoadModule("/src/engine/liveAdapter.ts");
   const { isHiddenPolicyGroup } = await vite.ssrLoadModule("/src/engine/monitor.ts");
-  const { fmtBytes, unknownSharePercent } = await vite.ssrLoadModule("/src/engine/regionTraffic.ts");
+  const { fmtBytes } = await vite.ssrLoadModule("/src/engine/regionTraffic.ts");
   const fixture = name => JSON.parse(read("agent/testdata/openclash/mihomo-" + name + ".json"));
   const snap = mergeLiveTelemetry(createLiveBaseSnapshot(), {
     timestamp: 125000, system: {}, ports: [], clients: [], docker: [], disks: [],
@@ -29,8 +29,6 @@ test("OpenClash keeps fixed and fallback groups visible and preserves small byte
   assert.equal(snap.ruleProviders[0].behavior, "classical");
   assert.equal(snap.ruleProviders[0].sourceLabel, "HTTP / TextRule");
   assert.deepEqual([1,1024,1048576,1073741824].map(fmtBytes), ["1 B","1.0 KB","1.0 MB","1.0 GB"]);
-  assert.equal(unknownSharePercent(1,3), 75);
-  assert.equal(unknownSharePercent(0,0), null);
 });
 
 test("flow identity prefers the MAC and falls back to the IP for a missing MAC", async () => {

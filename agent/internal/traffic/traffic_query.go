@@ -61,6 +61,7 @@ type shortWindowSnapshot struct {
 	latestRate       TrafficRatePoint
 	countryRatesCopy map[string]CountryLiveRate
 	countryRatesAtMs int64
+	updatedAt        time.Time
 }
 
 func resolveShortWindowSpec(windowStr string) (string, time.Duration, int64) {
@@ -114,6 +115,7 @@ func (tc *Collector) snapshotShortWindow(startUnix int64, isDeviceSlim bool, pro
 	snap := shortWindowSnapshot{
 		ver:         tc.Version,
 		activeConns: tc.ActiveConns,
+		updatedAt:   tc.LastPoll,
 		buckets:     make([]*TrafficMinuteBucket, 0, len(tc.Sealed)+1),
 	}
 	for mUnix, bk := range tc.Sealed {
@@ -180,17 +182,6 @@ func (tc *Collector) Query(ctx context.Context,
 	}
 
 	resolver := tc.countries.Load()
-	if !deviceRequested && proxyFilter == "" {
-		backfillRegionStats(
-			&acc.regions,
-			acc.totalProxyDown+acc.totalProxyUp,
-			acc.totalDirectDown+acc.totalDirectUp,
-			acc.prxAgg,
-			nil,
-			acc.domAgg,
-			resolver,
-		)
-	}
 	topDomains, topProxies, topRules, topClients, topDstIps := acc.buildRankings(resolver, ipNames)
 	timeline := make([]TrafficTimelinePoint, 0, len(acc.timelineOrder))
 	if !(deviceRequested && acc.matchedBuckets == 0) {
@@ -222,6 +213,17 @@ func (tc *Collector) Query(ctx context.Context,
 		ratesCopy = []TrafficRatePoint{}
 	}
 
+	summary := map[string]any{
+		"activeConns":   summaryActiveConns,
+		"uniqueDomains": len(acc.domAgg),
+		"uniqueClients": len(acc.cliAgg),
+		"uniqueProxies": len(acc.prxAgg),
+		"uniqueRules":   len(acc.rulAgg),
+		"proxyDownBps":  summaryRate.ProxyDownBps,
+		"proxyUpBps":    summaryRate.ProxyUpBps,
+		"directDownBps": summaryRate.DirectDownBps,
+		"directUpBps":   summaryRate.DirectUpBps,
+	}
 	out := map[string]any{
 		"ok":             true,
 		"window":         windowStr,
@@ -235,29 +237,11 @@ func (tc *Collector) Query(ctx context.Context,
 		"countries":      acc.regions,
 		"countryRates":   snap.countryRatesCopy,
 		"countryRatesAt": snap.countryRatesAtMs,
-		"summary": map[string]any{
-			"totalDown":     acc.totalProxyDown + acc.totalDirectDown,
-			"totalUp":       acc.totalProxyUp + acc.totalDirectUp,
-			"proxyDown":     acc.totalProxyDown,
-			"proxyUp":       acc.totalProxyUp,
-			"directDown":    acc.totalDirectDown,
-			"directUp":      acc.totalDirectUp,
-			"totalConns":    acc.totalConns,
-			"tcpConns":      acc.tcpConns,
-			"udpConns":      acc.udpConns,
-			"activeConns":   summaryActiveConns,
-			"uniqueDomains": len(acc.domAgg),
-			"uniqueClients": len(acc.cliAgg),
-			"uniqueProxies": len(acc.prxAgg),
-			"uniqueRules":   len(acc.rulAgg),
-			"proxyDownBps":  summaryRate.ProxyDownBps,
-			"proxyUpBps":    summaryRate.ProxyUpBps,
-			"directDownBps": summaryRate.DirectDownBps,
-			"directUpBps":   summaryRate.DirectUpBps,
-		},
+
+		"summary":             summary,
 		"timeline":            timeline,
 		"topDomains":          topDomains,
-		"topDomainsTruncated": acc.domainsTruncated || len(acc.domAgg) > len(topDomains),
+		"topDomainsTruncated": acc.total.DomainsTruncated || len(acc.domAgg) > len(topDomains),
 		"topDomainsLimit":     50,
 		"topProxies":          topProxies,
 		"topRules":            topRules,
@@ -265,6 +249,7 @@ func (tc *Collector) Query(ctx context.Context,
 		"topClients":          topClients,
 		"topDstIps":           topDstIps,
 	}
+	acc.total.describe(out, summary, !deviceRequested && proxyFilter == "", snap.updatedAt)
 	if acc.insights != nil {
 		out["appInsights"] = acc.insights.Build(acc.timelineOrder, ipNames)
 	}

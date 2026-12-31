@@ -1,0 +1,8 @@
+{
+  "modem_info": [
+    { "key": "SIM Status", "value": "ready", "type": "plain_text", "class": "SIM Information" },
+    { "key": "IMEI", "value": "000000000001234", "type": "plain_text", "class": "SIM Information" },
+    { "key": "IMSI", "value": "001019999999991", "type": "plain_text", "class": "SIM Information" },
+    { "key": "ICCID", "value": "00000000000099999992", "type": "plain_text", "class": "SIM Information" }
+  ]
+}

@@ -1,4 +1,5 @@
-import { RouterStatus } from "../../features/hardware/RouterStatus";
+import { isCellularPort } from "../../features/hardware/cellularSignal";
+import { RouterStatus, useRouterStatus } from "../../features/hardware/RouterStatus";
 import { tr } from "../../i18n/index.ts";
 import { useContext, useEffect, useMemo, useState } from "react";
 import {
@@ -15,6 +16,7 @@ import {
 import { LiveRefresh, pollVisible } from "../../engine/visiblePolling";
 import { useCompactLayout } from "../../hooks/useCompactLayout";
 import { shallowEqual, useTelemetrySlice, type TelemetryState } from "../../store/telemetryStore";
+import { chassisModel } from "../chassisModels";
 import "../n150.css";
 import { MobileGlassHeader, OutlineSeg } from "./UniFiPrimitives";
 import {
@@ -102,6 +104,12 @@ export function HardwareRadioV5({
 
   const nvmeDrive = snap.storage.find((d) => d.interface.toLowerCase().includes("nvme")) || snap.storage[0];
   const fan = snap.router.fan;
+  const { boardPanels, modemBay } = chassisModel(snap.router.deviceModel);
+  // One read serves the drawing and the port cells. The radio tab has its own.
+  const { data: routerStatus, failed: modemStale } = useRouterStatus(
+    subTab === "ports" && (modemBay || ports.some((p) => isCellularPort(p.id))),
+  );
+  const modem = routerStatus?.modem;
 
   const mobileHeader = compact && (
     <div className="flex flex-col gap-3">
@@ -150,10 +158,11 @@ export function HardwareRadioV5({
           <div className="lg:col-span-5">
             <HardwarePortsSection
               snap={snap}
+              modem={modem}
+              modemStale={modemStale}
               ports={ports}
               activePort={activePort}
               activePortChart={activePortChart}
-              fan={fan}
               compact={compact}
               onSelectPort={setSelectedPortId}
             />
@@ -162,16 +171,17 @@ export function HardwareRadioV5({
           <div className="flex flex-col gap-6 lg:col-span-7">
             <PortLinkTableSection
               snap={snap}
+              modem={modemStale ? undefined : modem}
               ports={ports}
               activePort={activePort}
               compact={compact}
               onSelectPort={setSelectedPortId}
             />
-            <HardwareThermalSection snap={snap} fan={fan} nvmeDrive={nvmeDrive} compact={compact} />
+            {boardPanels && <HardwareThermalSection snap={snap} fan={fan} nvmeDrive={nvmeDrive} compact={compact} />}
           </div>
         </div>
 
-        <HardwareSpecsCard snap={snap} fan={fan} nvmeDrive={nvmeDrive} compact={compact} />
+        {boardPanels && <HardwareSpecsCard snap={snap} fan={fan} nvmeDrive={nvmeDrive} compact={compact} />}
 
         <HostServicesCard
           hostKind="gateway"

@@ -1,4 +1,5 @@
 import { fmtBytes } from "../../lib/format";
+import { FLOW_TONE, ROUTE_BADGE } from "../../lib/routeTone";
 import { tr } from "../../i18n/index.ts";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -56,9 +57,7 @@ export function TargetLabel({ text, compact = false }: { text: string; compact?:
 }
 
 function egressBadgeClass(action: LiveFlow["action"]): string {
-  if (action === "proxy") return "u5-badge whitespace-nowrap rounded-[var(--u5-r-xs)] px-2 py-0.5 text-[length:var(--u5-fs-xs)] font-medium bg-[var(--u5-blue-soft)] text-[var(--u5-blue)]";
-  if (action === "block") return "u5-badge whitespace-nowrap rounded-[var(--u5-r-xs)] px-2 py-0.5 text-[length:var(--u5-fs-xs)] font-medium bg-[var(--u5-bad-soft)] text-[var(--u5-bad)]";
-  return "u5-badge whitespace-nowrap rounded-[var(--u5-r-xs)] px-2 py-0.5 text-[length:var(--u5-fs-xs)] font-medium bg-[var(--u5-ok-soft)] text-[var(--u5-ok)]";
+  return `u5-badge whitespace-nowrap rounded-[var(--u5-r-xs)] px-2 py-0.5 text-[length:var(--u5-fs-xs)] font-medium ${ROUTE_BADGE[FLOW_TONE[action]]}`;
 }
 
 function FlowDetailModal({
@@ -219,7 +218,7 @@ export function ProxyFlowsTab({
   const filteredFlows = useMemo(() => {
     const q = flowQuery.trim().toLowerCase();
     return snap.flows.filter((f) => {
-      if (source !== "all" && f.source !== source) return false;
+      if (source !== "all" && flowSource(f) !== source) return false;
       if (flowFilter !== "all" && f.action !== flowFilter) return false;
       if (q) {
         const hay = `${f.clientName} ${f.clientIp} ${f.destination} ${f.ruleMatched} ${f.egress} ${f.chain ?? ""} ${f.protocol}`.toLowerCase();
@@ -511,7 +510,12 @@ export function ProxyFlowsTab({
   );
 }
 
-type FlowSource = "all" | "mihomo" | "gateway";
+type FlowSource = "all" | "mihomo" | "gateway" | "unsourced";
+
+/** A kernel flow that may still belong to OpenClash is not listed as bypassing it. */
+function flowSource(f: LiveFlow): FlowSource | undefined {
+  return f.source === "gateway" && f.action === "unknown" ? "unsourced" : f.source;
+}
 
 function FlowSourceFilter({ compact, core, count, source, onChange }: {
   compact: boolean;
@@ -520,13 +524,14 @@ function FlowSourceFilter({ compact, core, count, source, onChange }: {
   source: FlowSource;
   onChange: (next: FlowSource) => void;
 }) {
-  const { activeConnections: total, mihomoConnections: mihomo } = core;
-  const direct = total != null && mihomo != null ? total - mihomo : "—";
-  const options = [
+  const { activeConnections: total, mihomoConnections: mihomo, undeterminedConnections: unsourced = 0 } = core;
+  const bypassed = total != null && mihomo != null ? Math.max(0, total - mihomo - unsourced) : "—";
+  const options: { id: FlowSource; label: string }[] = [
     { id: "all", label: tr("全部") },
     { id: "mihomo", label: `mihomo ${mihomo ?? "—"}` },
-    { id: "gateway", label: tr("内核直连 {0}", direct) },
-  ] satisfies { id: FlowSource; label: string }[];
+    { id: "gateway", label: tr("绕过 OpenClash {0}", bypassed) },
+  ];
+  if (unsourced > 0 || source === "unsourced") options.push({ id: "unsourced", label: tr("来源未确定 {0}", unsourced) });
   const control = <CapsuleSeg value={source} onChange={onChange} options={options} />;
   const summary = tr("显示 {0} / 共 {1}", count, total ?? "—");
   if (compact) {

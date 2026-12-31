@@ -321,7 +321,7 @@ export interface LiveFlow {
   protocol: "TCP/TLS" | "QUIC/UDP" | "DNS/DoH" | "SMB3" | "WG/UDP";
   appId: string;
   ruleMatched: string;
-  action: "proxy" | "allow" | "block";
+  action: "proxy" | "allow" | "block" | "unknown";
   egress: string;
   rateMbps: number;
   chain?: string;
@@ -462,6 +462,8 @@ export interface NetworkSnapshot {
     cpuCores?: [number, number, number, number];
     load1?: number;
     conntrackCount?: number;
+    deviceModel?: "n150" | "h5000m";
+    fanPwmPercent?: number;
     memUsedGb?: number;
     memTotalGb?: number;
     tempC?: number;
@@ -471,6 +473,8 @@ export interface NetworkSnapshot {
     cpuPowerW?: number;
     powerWatts?: number;
     wanActive: "WAN1" | "WAN2";
+    /** Short display name of the active uplink, such as "WAN" or "5G (USB)" */
+    uplinkName: string;
     wanIp?: string;
     wanAddress?: {
       ipv6Prefix?: string;
@@ -508,6 +512,7 @@ export interface NetworkSnapshot {
     memoryMb?: number;
     activeConnections?: number;
     mihomoConnections?: number;
+    undeterminedConnections?: number;
     processBytes?: number;
     proxyBytes?: number;
     directBytes?: number;

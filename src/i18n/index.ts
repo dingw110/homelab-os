@@ -92,16 +92,16 @@ const MESSAGE_KEYS = new Set([
   "metric", "nftMessage", "persistErr", "reason", "summary", "title", "vendor", "warning",
 ]);
 // Fixed values the agent puts in fields that otherwise hold names or identifiers.
-const GATEWAY_RULE = "GatewayDirect (内核直连)";
+const KERNEL_RULES = ["GatewayDirect (内核直连)", "Undetermined (来源未确定)"];
 const FIXED_VALUES: Readonly<Record<string, readonly string[]>> = {
   backhaul: ["5G Mesh 回程"],
-  key: [GATEWAY_RULE],
-  rule: [GATEWAY_RULE],
-  rulePayload: ["内核直连"],
+  key: KERNEL_RULES,
+  rule: KERNEL_RULES,
+  rulePayload: ["内核直连", "来源未确定"],
   ssid: ["有线直连 (ETH)", "5G Mesh 回程"],
 };
 // In rankings these values are their own key. Device rows are keyed by address instead.
-const RANK_LABELS: readonly unknown[] = [GATEWAY_RULE, "网关直连"];
+const RANK_LABELS: readonly unknown[] = [...KERNEL_RULES, "网关直连"];
 // Labels of the agent's own lists, by id. Any other label belongs to the user.
 const FIXED_LABELS: Readonly<Record<string, string>> = {
   streaming: "视频与流媒体", dev: "开发与代码", social: "社交与通讯", cloud: "云服务与办公",

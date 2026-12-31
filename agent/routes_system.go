@@ -198,7 +198,11 @@ func (h systemRoutes) handleWANReconnect(w http.ResponseWriter, r *http.Request)
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
+	// A configured uplink is redialled even while a backup carries the traffic.
 	name := site.WANName()
+	if active := a.cachedUplink().Name; site.AutoWAN() && active != "" {
+		name = active
+	}
 	if site.Corrupt || !config.ValidInterfaceName(name) {
 		writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "WAN 接口配置无效")
 		return

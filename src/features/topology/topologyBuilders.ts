@@ -348,7 +348,7 @@ function buildOrientedGraph(input: BuildGraphInput, isVertical: boolean) {
   const isp: TopoNode = {
     id: "isp",
     ...ispPos,
-    title: "Internet (WAN)",
+    title: snap.router.uplinkName,
     kind: "isp",
     carrierId: snap.router.ispCarrierId,
     rxMbps: totalDown,

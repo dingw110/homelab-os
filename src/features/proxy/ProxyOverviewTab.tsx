@@ -1,6 +1,6 @@
 import { tr } from "../../i18n/index.ts";
 import { DeviceIcon } from "../../components/DeviceIcon";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { IconSearch as Search } from "../../components/v5/KubaiIcons";
 import KubaiBot from "kubai-icons-react/duotone/icons/bot";
 import KubaiCloud from "kubai-icons-react/duotone/icons/cloud";
@@ -18,7 +18,9 @@ import {
   type LiveTrafficAnalyticsResponse,
   type TrafficAnalyticsWindow,
 } from "../../engine/liveAdapter";
+import { LiveRefresh, pollVisible } from "../../engine/visiblePolling";
 import { TrafficRegions } from "../../components/TrafficRegions";
+import { REGION_NOTES } from "../../components/TrafficRegionTable";
 import { RegionDetailsGrid } from "../../components/v5/RegionDetailsGrid";
 import { fmtBytes, fmtCount, regionFlag, regionLabel } from "../../engine/regionTraffic";
 import {
@@ -41,7 +43,9 @@ import {
   type ProxySubTab,
 } from "./ProxyHelpers";
 import { latencyTextClass } from "../../lib/signalTone";
+import { ROUTE_BADGE, ROUTE_COLOR, rankLabel, routeLabel, routeTone } from "../../lib/routeTone";
 import { TargetLabel } from "./ProxyFlowsTab";
+import { RouteBreakdown } from "./RouteBreakdown";
 
 type AnalyticsWin = Extract<TrafficAnalyticsWindow, "24h" | "7d" | "30d" | "90d">;
 type RankTab = "domains" | "rules" | "proxies" | "clients";
@@ -357,7 +361,7 @@ function ProxyRankTable({
                       ? tr("出口节点 / 策略")
                       : tr("局域网终端")}
               </th>
-              {rankTab === "domains" && <th title={tr("直连按目标 IP，代理按出口节点归因")}>{tr("归属地区")}</th>}
+              {rankTab === "domains" && <th title={REGION_NOTES.region}>{tr("服务器地区")}</th>}
               <th>{tr("路由方式")}</th>
               <th>{tr("流量占比")}</th>
               <th className="text-right">{tr("上传 / 下载")}</th>
@@ -376,10 +380,12 @@ function ProxyRankTable({
               activeRankRows.slice(0, 15).map((row) => {
                 const pct = totalPeriodBytes > 0 ? Math.min(100, (row.total / totalPeriodBytes) * 100) : 0;
                 const filterTarget = row.label || row.key;
+                const name = rankLabel(row);
+                const tone = routeTone(row);
                 const flag = row.country ? regionFlag(row.country) : "";
                 return (
                   <tr key={row.key} onClick={() => onInspectFlows(filterTarget)} className="cursor-pointer">
-                    <td className="u5-mono truncate font-medium text-[var(--u5-ink)]" title={filterTarget}>
+                    <td className="u5-mono truncate font-medium text-[var(--u5-ink)]" title={name}>
                       {rankTab === "domains" ? (
                         <TargetLabel text={filterTarget} />
                       ) : rankTab === "clients" ? (
@@ -388,13 +394,13 @@ function ProxyRankTable({
                           <span className="truncate">{filterTarget}</span>
                         </span>
                       ) : (
-                        <span className="block truncate">{filterTarget}</span>
+                        <span className="block truncate">{name}</span>
                       )}
                     </td>
                     {rankTab === "domains" && (
                       <td
                         className="whitespace-nowrap text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-2)]"
-                        title={row.country ? (row.isProxy ? tr("{0}（出口归因）", regionLabel(row.country)) : regionLabel(row.country)) : undefined}
+                        title={row.country ? regionLabel(row.country) : undefined}
                       >
                         {row.country ? (
                           <span className="inline-flex items-center gap-1.5">
@@ -402,19 +408,13 @@ function ProxyRankTable({
                             <span>{regionLabel(row.country)}</span>
                           </span>
                         ) : (
-                          <span className="text-[var(--u5-ink-3)]">-</span>
+                          <span className="text-[var(--u5-ink-3)]">—</span>
                         )}
                       </td>
                     )}
                     <td>
-                      <span
-                        className={`u5-badge max-w-full whitespace-normal [overflow-wrap:anywhere] ${
-                          row.isProxy
-                            ? "bg-[var(--u5-blue-soft)] text-[var(--u5-blue)]"
-                            : "bg-[var(--u5-ok-soft)] text-[var(--u5-ok)]"
-                        }`}
-                      >
-                        {row.egress || (row.isProxy ? tr("代理") : tr("直连"))}
+                      <span className={`u5-badge max-w-full whitespace-normal [overflow-wrap:anywhere] ${ROUTE_BADGE[tone]}`} title={row.egress}>
+                        {routeLabel(row)}
                       </span>
                     </td>
                     <td>
@@ -424,7 +424,7 @@ function ProxyRankTable({
                           style={{
                             width: `${pct.toFixed(1)}%`,
                             minWidth: row.total > 0 ? "2px" : undefined,
-                            background: row.isProxy ? "var(--u5-blue)" : "var(--u5-ok)",
+                            background: ROUTE_COLOR[tone],
                           }}
                         />
                       </div>
@@ -434,7 +434,7 @@ function ProxyRankTable({
                       <span className="text-[var(--rate-down)]">↓{fmtBytes(row.down)}</span>
                     </td>
                     <td className="u5-mono text-right text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-2)]">
-                      {row.conns > 0 ? fmtCount(row.conns) : "-"}
+                      {fmtCount(row.conns)}
                     </td>
                     <td className="u5-mono text-right font-semibold text-[var(--u5-ink)]">{fmtBytes(row.total)}</td>
                   </tr>
@@ -608,10 +608,11 @@ function ProxyOverviewMobile({
               onSelectCode={setSelectedRegionCode}
               onInspectDomain={onInspectFlows}
             />
+            <RouteBreakdown data={analytics} />
           </>
         ) : (
           <div className="flex flex-col gap-2.5">
-            <h2 className="text-[length:var(--u5-fs-md)] font-semibold text-[var(--u5-ink)]">{tr("访问地区")}</h2>
+            <h2 className="text-[length:var(--u5-fs-md)] font-semibold text-[var(--u5-ink)]">{tr("目标服务器所在地区")}</h2>
             {mobileRegionSubHeader}
             <div className="py-8 text-center text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">
               {reportFailed ? tr("该时段统计暂不可用") : tr("正在加载…")}
@@ -647,7 +648,7 @@ function ProxyOverviewMobile({
               >
                 <div className="flex items-center justify-between gap-2 text-[length:var(--u5-fs-sm)]">
                   <span className="u5-mono min-w-0 flex-1 font-medium text-[var(--u5-ink)]">
-                    <TargetLabel text={row.label || row.key} />
+                    <TargetLabel text={rankLabel(row)} />
                   </span>
                   <span className="u5-mono shrink-0 text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-2)]">{fmtBytes(row.total)}</span>
                 </div>
@@ -657,7 +658,7 @@ function ProxyOverviewMobile({
                     style={{
                       width: `${sharePct.toFixed(1)}%`,
                       minWidth: row.total > 0 ? "2px" : undefined,
-                      background: row.isProxy ? "var(--u5-blue)" : "var(--u5-ok)",
+                      background: ROUTE_COLOR[routeTone(row)],
                     }}
                   />
                 </div>
@@ -706,16 +707,23 @@ export function ProxyOverviewTab({
     // Keep the previous period on screen until the new one is ready; a period seen before shows at once.
     const cached = reportCache.current.get(analyticsWin);
     setReportState((prev) => ({ data: cached ?? prev.data, failed: false }));
-    const ctrl = new AbortController();
-    void fetchLiveTrafficAnalytics(analyticsWin, "", "", ctrl.signal).then((res) => {
+  }, [analyticsWin]);
+
+  const live = useContext(LiveRefresh);
+  useEffect(() => {
+    let request: AbortController | undefined;
+    const load = async () => {
+      const ctrl = new AbortController();
+      request = ctrl;
+      const res = await fetchLiveTrafficAnalytics(analyticsWin, "", "", ctrl.signal);
       if (ctrl.signal.aborted) return;
       if (res && windowTotals(res, analyticsWin)) {
         reportCache.current.set(analyticsWin, res);
         setReportState({ data: res, failed: false });
-      } else if (!cached) setReportState({ data: null, failed: true });
-    });
-    return () => ctrl.abort();
-  }, [analyticsWin]);
+      } else if (!reportCache.current.has(analyticsWin)) setReportState({ data: null, failed: true });
+    };
+    return pollVisible(load, () => request?.abort(), 60_000, live);
+  }, [analyticsWin, live]);
 
   // Labels follow the period the figures belong to, not the one still loading.
   const shownWin = (reportState.data?.window as AnalyticsWin | undefined) ?? analyticsWin;
@@ -753,7 +761,7 @@ export function ProxyOverviewTab({
     const q = rankQuery.trim().toLowerCase();
     if (!q) return rawRankRows;
     return rawRankRows.filter((r) =>
-      `${r.label || ""} ${r.key} ${r.rule || ""} ${r.egress || ""} ${r.country || ""}`.toLowerCase().includes(q),
+      `${rankLabel(r)} ${r.label || ""} ${r.key} ${r.rule || ""} ${r.egress || ""} ${r.country || ""}`.toLowerCase().includes(q),
     );
   }, [analytics, rankTab, rankQuery]);
 
@@ -894,11 +902,12 @@ export function ProxyOverviewTab({
                 onSelectCode={(selected) => setRegionCode((prev) => ({ ...prev, selected }))}
                 onInspectDomain={onInspectFlows}
               />
+              <RouteBreakdown data={analytics} />
             </>
           ) : (
             <div className="flex flex-col gap-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[length:var(--u5-fs-md)] font-semibold text-[var(--u5-ink)]">{tr("访问地区")}</span>
+                <span className="text-[length:var(--u5-fs-md)] font-semibold text-[var(--u5-ink)]">{tr("目标服务器所在地区")}</span>
                 {periodSwitcher}
               </div>
               <div className="flex h-[200px] items-center justify-center text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">

@@ -1,4 +1,5 @@
 import { fmtBytes } from "../../lib/format";
+import { FLOW_TONE, ROUTE_COLOR } from "../../lib/routeTone";
 import { tr } from "../../i18n/index.ts";
 import {
   IconActivity as Activity,
@@ -73,7 +74,7 @@ export function ClientFlowLogSection({
               <div key={f.id} className="flex items-center justify-between gap-2.5 px-4 py-2.5 text-[length:var(--u5-fs-sm)]">
                 <div className="flex min-w-0 flex-1 items-center gap-2.5">
                   <span className="flex h-4 w-4 shrink-0 items-center justify-center">
-                    <DomainBrandIcon host={f.destination} isProxy={f.action === "proxy"} size={15} />
+                    <DomainBrandIcon host={f.destination} tone={FLOW_TONE[f.action]} size={15} />
                   </span>
                   <div className="min-w-0 flex-1">
                     <div className="u5-mono truncate font-medium text-[var(--u5-ink)]" title={f.destination}>
@@ -82,9 +83,8 @@ export function ClientFlowLogSection({
                     <div className="mt-0.5 flex flex-nowrap items-center gap-2 overflow-hidden text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
                       <span className="shrink-0">{f.protocol}</span>
                       <span
-                        className={`shrink-0 whitespace-nowrap ${
-                          f.action === "proxy" ? "text-[var(--u5-blue)]" : "text-[var(--u5-ok)]"
-                        }`}
+                        className="shrink-0 whitespace-nowrap"
+                        style={{ color: ROUTE_COLOR[FLOW_TONE[f.action]] }}
                       >
                         {f.egress || (f.action === "proxy" ? tr("代理") : tr("直连"))}
                       </span>
@@ -176,7 +176,7 @@ export function ClientFlowLogSection({
                     <span className="u5-mono shrink-0 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
                       {row.type || "A"}
                     </span>
-                    <DomainBrandIcon host={row.name} isProxy={row.result !== "local"} size={13} />
+                    <DomainBrandIcon host={row.name} tone={row.result === "local" ? "direct" : "proxy"} size={13} />
                     <span className="u5-mono truncate font-medium text-[var(--u5-ink)]" title={row.name}>
                       {row.name}
                     </span>

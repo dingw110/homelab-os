@@ -47,6 +47,7 @@ type DirectFlowEntry struct {
 	DeltaUp         uint64
 	IsNew           bool
 	IsActive        bool
+	Undetermined    bool // UDP that could not be confirmed to bypass OpenClash
 }
 
 // PollDeps supplies runtime callbacks from the host agent into the collector poll loop.
@@ -74,6 +75,8 @@ type ClientBucketStat struct {
 	ProxyUp          uint64 `json:"pu,omitempty"`
 	DirectDown       uint64 `json:"dd,omitempty"`
 	DirectUp         uint64 `json:"du,omitempty"`
+	OtherDown        uint64 `json:"od,omitempty"` // neither direct nor proxied, see ClassStats.Other
+	OtherUp          uint64 `json:"ou,omitempty"`
 	Conns            uint32 `json:"c"`
 }
 
@@ -85,6 +88,7 @@ type DomainBucketStat struct {
 	Rule    string `json:"r,omitempty"`
 	Country string `json:"geo,omitempty"`
 	IsProxy bool   `json:"p,omitempty"`
+	Mixed   bool   `json:"mx,omitempty"` // reached both directly and through a proxy
 }
 
 type ProxyBucketStat struct {
@@ -101,6 +105,7 @@ type RuleBucketStat struct {
 	Conns   uint32 `json:"c"`
 	Egress  string `json:"e,omitempty"`
 	IsProxy bool   `json:"p,omitempty"`
+	Mixed   bool   `json:"mx,omitempty"`
 }
 
 type DstIPBucketStat struct {
@@ -111,10 +116,12 @@ type DstIPBucketStat struct {
 	Host    string `json:"h,omitempty"`
 	Proto   string `json:"pr,omitempty"`
 	IsProxy bool   `json:"p,omitempty"`
+	Mixed   bool   `json:"mx,omitempty"`
 }
 
 type TrafficMinuteBucket struct {
 	Countries        CountryStats `json:"geo,omitempty"`
+	Classes          ClassStats   `json:"cls,omitempty"`
 	frozen           *minuteRows
 	DomainsTruncated bool                                    `json:"dt,omitempty"`
 	MinuteUnix       int64                                   `json:"m"`
@@ -167,8 +174,10 @@ type LiveMihomoConnSummary struct {
 	// Connections also counts active gateway-direct flows. This is the raw
 	// Mihomo /connections count on its own.
 	MihomoConnections int
-	SampledAt         time.Time
-	ActiveApps        *model.ActiveAppsSummary
+	// Conntrack flows among Connections whose route is not confirmed.
+	UndeterminedConnections int
+	SampledAt               time.Time
+	ActiveApps              *model.ActiveAppsSummary
 }
 
 const (
@@ -243,6 +252,7 @@ type TrafficRankRow struct {
 	Rule       string `json:"rule,omitempty"`
 	Country    string `json:"country,omitempty"`
 	IsProxy    bool   `json:"isProxy"`
+	Mixed      bool   `json:"mixed,omitempty"`
 	Extra      string `json:"extra,omitempty"`
 	ProxyBytes uint64 `json:"proxyBytes,omitempty"`
 }
@@ -254,6 +264,8 @@ type TrafficTimelinePoint struct {
 	ProxyUp    uint64 `json:"proxyUp"`
 	DirectDown uint64 `json:"directDown"`
 	DirectUp   uint64 `json:"directUp"`
+	OtherDown  uint64 `json:"otherDown,omitempty"`
+	OtherUp    uint64 `json:"otherUp,omitempty"`
 	Conns      uint32 `json:"conns"`
 }
 
@@ -392,7 +404,7 @@ func (tc *Collector) LatestSummary() *LiveMihomoConnSummary {
 func (tc *Collector) Shutdown() {
 	tc.syncIn()
 	tc.Mu.Lock()
-	if tc.Current != nil && (tc.Current.ProxyDown+tc.Current.ProxyUp+tc.Current.DirectDown+tc.Current.DirectUp+uint64(tc.Current.Conns) > 0) {
+	if tc.Current != nil && (len(tc.Current.Classes) > 0 || tc.Current.ProxyDown+tc.Current.ProxyUp+tc.Current.DirectDown+tc.Current.DirectUp+uint64(tc.Current.Conns) > 0) {
 		cur := tc.Current
 		tc.Current = nil
 		if existing, ok := tc.Sealed[cur.MinuteUnix]; ok {

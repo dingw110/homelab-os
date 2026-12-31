@@ -15,18 +15,22 @@ func TestWANInterfaces(t *testing.T) {
 		}
 		return LoadFromFile(path)
 	}
+	matches := func(s *SiteConfig, name string) bool { return s.WAN6Priority(s.WANName(), name) > 0 }
 	for _, raw := range []string{`{}`, `{"wanInterface":"","wan6Interface":""}`} {
 		s, err := load(raw)
-		if err != nil || s.WANInterface != "wan" || !s.MatchesWAN6("wan6") || !s.MatchesWAN6("wan_6") || s.MatchesWAN6("wanv6") {
+		if err != nil || !s.AutoWAN() || s.WANName() != "wan" || !matches(s, "wan6") || !matches(s, "wan_6") || matches(s, "wanv6") {
 			t.Fatal(raw, err)
 		}
 	}
+	if s, err := load(`{"wanInterface":"wan"}`); err != nil || s.AutoWAN() {
+		t.Fatal("an explicit wan must not be treated as unset", err)
+	}
 	s, err := load(`{"wanInterface":" USB "}`)
-	if err != nil || !s.MatchesWAN6("USB6") || !s.MatchesWAN6("USB_6") || s.MatchesWAN6("wan6") {
+	if err != nil || s.AutoWAN() || !matches(s, "USB6") || !matches(s, "USB_6") || matches(s, "wan6") {
 		t.Fatal(s, err)
 	}
 	s, err = load(`{"wanInterface":"USB","wan6Interface":" USB_6.1-a "}`)
-	if err != nil || s.WANName() != "USB" || !s.MatchesWAN6("USB_6.1-a") || s.MatchesWAN6("wan6") {
+	if err != nil || s.WANName() != "USB" || !matches(s, "USB_6.1-a") || matches(s, "wan6") {
 		t.Fatal(err)
 	}
 	for _, field := range []string{"wanInterface", "wan6Interface"} {

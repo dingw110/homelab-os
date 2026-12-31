@@ -1,5 +1,5 @@
 import { localeTag, tr } from "../i18n/index.ts";
-import type { LiveTrafficAnalyticsResponse } from "./liveAdapter";
+import type { LiveCountryTraffic, LiveTrafficAnalyticsResponse } from "./liveAdapter";
 import { world } from "../data/trafficMap";
 import { fmtBpsRate, fmtBytes, fmtCount } from "../lib/format";
 
@@ -36,12 +36,39 @@ export interface RegionTrafficRow {
   up: number;
   hasDirSplit: boolean;
   conns: number;
+  directConns?: number;
+  proxyConns?: number;
   total: number;
   sharePct: number;
   liveDownBps: number;
   liveUpBps: number;
   liveTotalBps: number;
   activeConns: number;
+}
+
+export interface RegionSum {
+  direct: number;
+  proxy: number;
+  total: number;
+  sharePct: number;
+  conns?: number;
+  directConns?: number;
+  proxyConns?: number;
+}
+
+const measured = (v: number | undefined): number | undefined =>
+  typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined;
+
+/** The agent omits a zero side, so the split counts only when it covers every connection. */
+function connSplit(stats: LiveCountryTraffic): { directConns?: number; proxyConns?: number } {
+  const directConns = measured(stats.directConns) ?? 0, proxyConns = measured(stats.proxyConns) ?? 0;
+  return directConns + proxyConns === stats.conns ? { directConns, proxyConns } : {};
+}
+
+/** What the period holds beyond the located rows, or nothing when either side is unmeasured. */
+function rest(period: number | undefined, located: Array<number | undefined>): number | undefined {
+  if (period === undefined || located.some((v) => v === undefined)) return undefined;
+  return Math.max(0, period - located.reduce<number>((sum, v) => sum + (v ?? 0), 0));
 }
 
 export function trafficByRegion(
@@ -77,6 +104,7 @@ export function trafficByRegion(
           up,
           hasDirSplit,
           conns,
+          ...connSplit(stats),
           total,
           sharePct: 0,
           liveDownBps,
@@ -88,21 +116,29 @@ export function trafficByRegion(
     })
     .sort((a, b) => b.total - a.total || a.code.localeCompare(b.code));
 
-  const known = rawRows.reduce((sum, r) => sum + r.total, 0);
-  const summaryTotal =
-    (Number.isFinite(data.summary.totalDown) && data.summary.totalDown > 0 ? data.summary.totalDown : 0) +
-    (Number.isFinite(data.summary.totalUp) && data.summary.totalUp > 0 ? data.summary.totalUp : 0);
-  const unknown = Math.max(0, summaryTotal - known);
-  const grandTotal = known + unknown;
-  const rows: RegionTrafficRow[] = rawRows.map((r) => ({
-    ...r,
-    sharePct: grandTotal > 0 ? Math.round((r.total / grandTotal) * 1000) / 10 : 0,
-  }));
+  const s = data.summary;
+  const located = (key: "direct" | "proxy") => rawRows.reduce((sum, r) => sum + r[key], 0);
+  const direct = Math.max(located("direct"), (measured(s.directDown) ?? 0) + (measured(s.directUp) ?? 0));
+  const proxy = Math.max(located("proxy"), (measured(s.proxyDown) ?? 0) + (measured(s.proxyUp) ?? 0));
+  const total = direct + proxy;
+  const share = (bytes: number) => (total > 0 ? Math.round((bytes / total) * 1000) / 10 : 0);
+  // Blocked and undetermined connections have no region and are not part of this table.
+  const conns = rest(measured(s.totalConns), [measured(s.otherConns) ?? 0]);
+  const totals: RegionSum = {
+    direct, proxy, total, sharePct: share(total),
+    conns, directConns: measured(s.directConns), proxyConns: measured(s.proxyConns),
+  };
+  const unknownDirect = direct - located("direct"), unknownProxy = proxy - located("proxy");
+  const unknown: RegionSum = {
+    direct: unknownDirect,
+    proxy: unknownProxy,
+    total: unknownDirect + unknownProxy,
+    sharePct: share(unknownDirect + unknownProxy),
+    conns: rest(conns, rawRows.map((r) => r.conns)),
+    directConns: rest(totals.directConns, rawRows.map((r) => r.directConns)),
+    proxyConns: rest(totals.proxyConns, rawRows.map((r) => r.proxyConns)),
+  };
+  const rows: RegionTrafficRow[] = rawRows.map((r) => ({ ...r, sharePct: share(r.total) }));
   const peak = rows.reduce((max, r) => Math.max(max, r.direct, r.proxy), 0);
-  return { rows, peak, unknown };
-}
-
-export function unknownSharePercent(known: number, unknown: number) {
-  const total = known + unknown;
-  return total > 0 ? Math.round(unknown * 1000 / total) / 10 : null;
+  return { rows, peak, unknown, totals };
 }

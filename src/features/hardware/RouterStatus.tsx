@@ -8,12 +8,14 @@ import type { ClientDevice } from "../../types/network";
 
 type Lease = { mac: string; ip: string; name: string };
 type Radio = { radio: string; iface: string; enabled: boolean };
+export type ModemStatus = {
+  manufacturer?: string; name?: string; revision?: string; imeiTail?: string; temperature?: number;
+  carriers: { technology?: string; ca?: boolean; signal: Record<string, string> }[];
+  bands: Record<string, string[]>;
+  prefer: string[] | null; running: boolean | null; rx: number | null; tx: number | null; failed: string[] | null;
+};
 type Status = {
-  modem?: {
-    carriers: { technology?: string; ca?: boolean; signal: Record<string, string> }[];
-    bands: Record<string, string[]>;
-    prefer: string[] | null; running: boolean | null; rx: number | null; tx: number | null; failed: string[] | null;
-  };
+  modem?: ModemStatus;
   wifi: Radio[] | null;
   dhcp: { enabled: boolean | null; start: string; limit: string; leaseTime: string; active: Lease[] | null; static: Lease[] | null };
 };
@@ -79,11 +81,12 @@ export function RouterCards({ data, clients }: { data: Status; clients: ClientDe
   </>;
 }
 
-export function RouterStatus({ clients }: { clients: ClientDevice[] }) {
+export function useRouterStatus(enabled = true) {
   const live = useContext(LiveRefresh);
   const [data, setData] = useState<Status>();
   const [failed, setFailed] = useState(false);
   useEffect(() => {
+    if (!enabled) return;
     let current: AbortController | undefined;
     return pollVisible(async () => {
       const ctrl = new AbortController();
@@ -100,7 +103,12 @@ export function RouterStatus({ clients }: { clients: ClientDevice[] }) {
         if (!ctrl.signal.aborted && !(error instanceof DOMException && error.name === "AbortError")) setFailed(true);
       }
     }, () => current?.abort(), 15000, live);
-  }, [live]);
+  }, [enabled, live]);
+  return { data, failed };
+}
+
+export function RouterStatus({ clients }: { clients: ClientDevice[] }) {
+  const { data, failed } = useRouterStatus();
   return <>
     {failed && <p role="status">{tr("路由状态不可用")}</p>}
     {data && <RouterCards data={data} clients={clients} />}

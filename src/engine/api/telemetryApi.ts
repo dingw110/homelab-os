@@ -165,8 +165,30 @@ export interface LiveTrafficRankRow {
   rule?: string;
   country?: string;
   isProxy: boolean;
+  /** Reached both directly and through a proxy. */
+  mixed?: boolean;
   extra?: string;
   proxyBytes?: number;
+}
+
+/** One line of the breakdown by final exit. `conns` is absent when only the bytes are known. */
+export interface LiveRouteRow {
+  id: string;
+  group?: string;
+  down: number;
+  up: number;
+  total: number;
+  conns?: number;
+}
+
+export interface LiveCountryTraffic {
+  direct: number;
+  proxy: number;
+  down?: number;
+  up?: number;
+  conns: number;
+  directConns?: number;
+  proxyConns?: number;
 }
 
 export interface LiveTrafficTimelinePoint {
@@ -222,7 +244,10 @@ export interface LiveCountryRate {
 }
 
 export interface LiveTrafficAnalyticsResponse {
-  countries?: Record<string, { direct: number; proxy: number; down?: number; up?: number; conns: number }> | null;
+  countries?: Record<string, LiveCountryTraffic> | null;
+  /** Adds up to the period total. Absent for one device or exit. */
+  routes?: LiveRouteRow[];
+  dataUpdatedAt?: number;
   countryRates?: Record<string, LiveCountryRate> | null;
   countryRatesAt?: number;
   appInsights?: LiveAppInsightsPayload | null;
@@ -242,6 +267,13 @@ export interface LiveTrafficAnalyticsResponse {
     proxyUp: number;
     directDown: number;
     directUp: number;
+    /** Neither direct nor proxied: blocked, undetermined or never sampled. */
+    otherDown?: number;
+    otherUp?: number;
+    otherConns?: number;
+    /** Only when the split covers every connection of the period. */
+    directConns?: number;
+    proxyConns?: number;
     totalConns: number;
     tcpConns: number;
     udpConns: number;
@@ -289,6 +321,7 @@ export interface LiveClientAuditDomain {
   e?: string;
   r?: string;
   p?: boolean;
+  mx?: boolean;
 }
 
 export interface LiveClientTimelineSlot {

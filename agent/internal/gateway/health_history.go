@@ -352,7 +352,8 @@ func MinuteTraffic(tc *traffic.Collector, start, end int64) (pd, pu, dd, du uint
 	defer tc.Mu.RUnlock()
 	add := func(b *traffic.TrafficMinuteBucket) {
 		if b != nil && b.MinuteUnix >= start && b.MinuteUnix < end {
-			pd, pu, dd, du, conns, seen = pd+b.ProxyDown, pu+b.ProxyUp, dd+b.DirectDown, du+b.DirectUp, conns+b.Conns, true
+			down, up := b.NonProxy()
+			pd, pu, dd, du, conns, seen = pd+b.ProxyDown, pu+b.ProxyUp, dd+down, du+up, conns+b.Conns, true
 		}
 	}
 	for m := start; m < end; m += 60 {
@@ -450,7 +451,8 @@ func (h *HealthHistory) Backfill(ctx context.Context, tc *traffic.Collector) {
 			complete = false
 			break
 		}
-		h.SetTraffic(hr.HourUnix, hr.ProxyDown, hr.ProxyUp, hr.DirectDown, hr.DirectUp, hr.Conns, false)
+		down, up := hr.NonProxy()
+		h.SetTraffic(hr.HourUnix, hr.ProxyDown, hr.ProxyUp, down, up, hr.Conns, false)
 	}
 	// The iterator also just stops when the request goes away or the time
 	// runs out. Such a pass read only part of the archive.

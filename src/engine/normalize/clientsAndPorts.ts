@@ -10,6 +10,7 @@ import type {
   NetworkSwitch,
 } from "../../types/network.ts";
 import { resolveMacVendor } from "../../data/ouiDatabase.ts";
+import { uplinkName } from "../../lib/uplink.ts";
 import {
   cleanStr,
   defaultPortMeta,
@@ -368,7 +369,7 @@ export function normalizePorts(
     if (!idTrim) continue;
     const status = lp.status === "up-2.5g" || lp.status === "up-1g" || lp.status === "up" || lp.status === "down" ? lp.status : "down";
     const peerName = status !== "down" ? inferPortPeer(idTrim) : undefined;
-    const meta = defaultPortMeta(idTrim, peerName, wanOnline, lp.wan === true);
+    const meta = defaultPortMeta(idTrim, peerName, wanOnline, lp.wan === true ? uplinkName(live.system ?? {}) : undefined);
     const duplex = lp.duplex === "Full" || lp.duplex === "Half" ? lp.duplex : "--";
     const speedNum = finiteNum(lp.speedMbps);
     const crcNum = finiteNum(lp.crcErrors);

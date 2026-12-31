@@ -105,7 +105,7 @@ func TestCountriesBeforeRankingAndAfterRestart(t *testing.T) {
 		}
 		return x.Countries
 	}
-	want := CountryStat{Direct: 20, Proxy: 40, Down: 60, Up: 0, Conns: 2}
+	want := CountryStat{Direct: 20, Proxy: 40, Down: 60, Up: 0, Conns: 2, DirectConns: 1, ProxyConns: 1}
 	if got := sum(tc, "", ""); len(got) != 1 || got["JP"] != want {
 		t.Fatal(got)
 	}
@@ -181,43 +181,9 @@ func TestCountryFromGatewayDirectFlow(t *testing.T) {
 	}
 }
 
-func TestProxyExitFlagAndBackfillAttribution(t *testing.T) {
-	cases := map[string]string{
-		"🇺🇸 US1 Reality": "US",
-		"🇭🇰 香港 E0":       "HK",
-		"🇸🇬 狮城 E0":       "SG",
-		"🇯🇵 日本 E0":       "JP",
-		"US-Exit":        "",
-		"DIRECT":         "",
-		"🇺🇳 UN":          "",
-	}
-	for in, want := range cases {
-		if got := extractFlagCountry(in); got != want {
-			t.Fatalf("extractFlagCountry(%q) = %q, want %q", in, got, want)
-		}
-	}
-
-	// Historical backfill: 1000 proxy total, only 100 located (SG), remaining 900 distributed by flagged proxies
-	regions := CountryStats{
-		"SG": {Proxy: 100, Down: 100, Conns: 1},
-		"CN": {Direct: 400, Down: 400, Conns: 2},
-	}
-	proxies := map[string]*ProxyBucketStat{
-		"🇺🇸 US1 Reality": {Down: 600, Up: 200, Conns: 4, IsProxy: true},
-		"🇯🇵 日本 E0":       {Down: 200, Up: 0, Conns: 1, IsProxy: true},
-	}
-	domains := map[string]*DomainBucketStat{
-		"edge-293.hkhkg2.icloud-content.com": {Down: 300, Up: 0, Conns: 1, IsProxy: false},
-	}
-	backfillRegionStats(&regions, 1000, 600, proxies, nil, domains, nil)
-	if got := regions["US"].Proxy + regions["JP"].Proxy + regions["SG"].Proxy; got != 1000 {
-		t.Fatalf("backfilled proxy total = %d, want 1000 (%+v)", got, regions)
-	}
-	if regions["HK"].Direct != 200 {
-		t.Fatalf("expected HK direct capped to unlocated budget 200, got %+v", regions["HK"])
-	}
-
-	// Live Fake-IP proxy flow with flag gets attributed immediately
+// The panel shows where the destination server is. The flag in a node's name
+// tells where the exit is, so it must not stand in for it.
+func TestProxyExitIsNotTheDestinationRegion(t *testing.T) {
 	var round atomic.Int32
 	core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		n := round.Load()
@@ -242,12 +208,12 @@ func TestProxyExitFlagAndBackfillAttribution(t *testing.T) {
 		tc.PollOnce(deps)
 	}
 	res, _ := tc.Query(t.Context(), "1h", "", "", "", "", nil, nil, nil)
-	if got := res["countries"].(CountryStats)["US"]; got.Proxy != 100 {
-		t.Fatalf("expected US proxy=100 from flag attribution, got %+v", res["countries"])
+	if got := res["countries"].(CountryStats); len(got) != 0 {
+		t.Fatalf("exit node located the destination: %+v", got)
 	}
 	topDomains := res["topDomains"].([]TrafficRankRow)
-	if len(topDomains) == 0 || topDomains[0].Country != "US" {
-		t.Fatalf("expected topDomain country=US, got %+v", topDomains)
+	if len(topDomains) != 1 || topDomains[0].Country != "" {
+		t.Fatalf("exit node located the domain: %+v", topDomains)
 	}
 }
 

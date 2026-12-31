@@ -21,6 +21,8 @@ type ClientTrafficRow struct {
 	ProxyUp     uint64
 	DirectDown  uint64
 	DirectUp    uint64
+	OtherDown   uint64 // neither direct nor proxied
+	OtherUp     uint64
 	PeakDownBps float64 // optional; computed automatically from bytes/granularity when 0
 	PeakUpBps   float64
 	Conns       uint32
@@ -38,6 +40,7 @@ type TrafficFlowRow struct {
 	Proxy       string
 	Rule        string
 	IsProxy     bool
+	Mixed       bool // reached both directly and through a proxy
 	Truncated   bool
 	DownBytes   uint64
 	UpBytes     uint64
@@ -53,6 +56,8 @@ type CountryTrafficRow struct {
 	DownBytes   uint64
 	UpBytes     uint64
 	Conns       uint32
+	DirectConns uint32
+	ProxyConns  uint32
 }
 
 type clientTrafficKey struct {
@@ -89,6 +94,8 @@ func mergeClientTrafficRows(clients []ClientTrafficRow, earliestMinuteTs int64) 
 			cur.ProxyUp += c.ProxyUp
 			cur.DirectDown += c.DirectDown
 			cur.DirectUp += c.DirectUp
+			cur.OtherDown += c.OtherDown
+			cur.OtherUp += c.OtherUp
 			cur.Conns += c.Conns
 			cur.TCPConns += c.TCPConns
 			cur.UDPConns += c.UDPConns
@@ -131,6 +138,7 @@ func mergeTrafficFlowRows(flows []TrafficFlowRow, earliestMinuteTs int64) (map[t
 			cur.UpBytes += f.UpBytes
 			cur.Conns += f.Conns
 			cur.IsProxy = cur.IsProxy || f.IsProxy
+			cur.Mixed = cur.Mixed || f.Mixed
 			cur.Truncated = cur.Truncated || f.Truncated
 			if cur.Rule == "" && f.Rule != "" {
 				cur.Rule = f.Rule
@@ -150,16 +158,18 @@ func upsertClientTrafficTx(ctx context.Context, tx *sql.Tx, merged map[clientTra
 	stmt, err := tx.PrepareContext(ctx, `
 		INSERT INTO client_traffic_series(
 			granularity, ts, client_key, client_ip,
-			proxy_down, proxy_up, direct_down, direct_up,
+			proxy_down, proxy_up, direct_down, direct_up, other_down, other_up,
 			peak_down_bps, peak_up_bps,
 			conns, tcp_conns, udp_conns
-		) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(granularity, ts, client_key) DO UPDATE SET
 			client_ip     = CASE WHEN excluded.client_ip != '' THEN excluded.client_ip ELSE client_traffic_series.client_ip END,
 			proxy_down    = excluded.proxy_down,
 			proxy_up      = excluded.proxy_up,
 			direct_down   = excluded.direct_down,
 			direct_up     = excluded.direct_up,
+			other_down    = excluded.other_down,
+			other_up      = excluded.other_up,
 			peak_down_bps = MAX(client_traffic_series.peak_down_bps, excluded.peak_down_bps),
 			peak_up_bps   = MAX(client_traffic_series.peak_up_bps,   excluded.peak_up_bps),
 			conns         = excluded.conns,
@@ -177,14 +187,14 @@ func upsertClientTrafficTx(ctx context.Context, tx *sql.Tx, merged map[clientTra
 		}
 		pkDown := c.PeakDownBps
 		if pkDown <= 0 {
-			pkDown = float64(c.ProxyDown+c.DirectDown) * 8.0 / div
+			pkDown = float64(c.ProxyDown+c.DirectDown+c.OtherDown) * 8.0 / div
 		}
 		pkUp := c.PeakUpBps
 		if pkUp <= 0 {
-			pkUp = float64(c.ProxyUp+c.DirectUp) * 8.0 / div
+			pkUp = float64(c.ProxyUp+c.DirectUp+c.OtherUp) * 8.0 / div
 		}
 		if _, err := stmt.ExecContext(ctx, c.Granularity, c.Ts, c.ClientKey, c.ClientIP,
-			int64(c.ProxyDown), int64(c.ProxyUp), int64(c.DirectDown), int64(c.DirectUp),
+			int64(c.ProxyDown), int64(c.ProxyUp), int64(c.DirectDown), int64(c.DirectUp), int64(c.OtherDown), int64(c.OtherUp),
 			pkDown, pkUp, int64(c.Conns), int64(c.TCPConns), int64(c.UDPConns)); err != nil {
 			return err
 		}
@@ -219,6 +229,9 @@ func upsertTrafficFlowsTx(ctx context.Context, tx *sql.Tx, merged map[trafficFlo
 		if f.IsProxy {
 			iprx = 1
 		}
+		if f.Mixed {
+			iprx = 2 // the hourly rollup keeps the maximum
+		}
 		if f.Truncated {
 			trunc = 1
 		}
@@ -235,9 +248,11 @@ func upsertCountryTrafficTx(ctx context.Context, tx *sql.Tx, countries []Country
 		return earliestMinuteTs, nil
 	}
 	stmt, err := tx.PrepareContext(ctx, `
-		INSERT INTO dst_country_agg(granularity, ts, country, direct_bytes, proxy_bytes, down_bytes, up_bytes, conns)
-		VALUES(?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO dst_country_agg(granularity, ts, country, direct_bytes, proxy_bytes, down_bytes, up_bytes, conns, direct_conns, proxy_conns)
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(granularity, ts, country) DO UPDATE SET
+			direct_conns = excluded.direct_conns,
+			proxy_conns  = excluded.proxy_conns,
 			direct_bytes = excluded.direct_bytes,
 			proxy_bytes  = excluded.proxy_bytes,
 			down_bytes   = excluded.down_bytes,
@@ -256,7 +271,7 @@ func upsertCountryTrafficTx(ctx context.Context, tx *sql.Tx, countries []Country
 		if g.Granularity == GranularityMinute && (earliestMinuteTs == 0 || g.Ts < earliestMinuteTs) {
 			earliestMinuteTs = g.Ts
 		}
-		if _, err := stmt.ExecContext(ctx, g.Granularity, g.Ts, cc, int64(g.DirectBytes), int64(g.ProxyBytes), int64(g.DownBytes), int64(g.UpBytes), int64(g.Conns)); err != nil {
+		if _, err := stmt.ExecContext(ctx, g.Granularity, g.Ts, cc, int64(g.DirectBytes), int64(g.ProxyBytes), int64(g.DownBytes), int64(g.UpBytes), int64(g.Conns), int64(g.DirectConns), int64(g.ProxyConns)); err != nil {
 			return earliestMinuteTs, err
 		}
 	}
@@ -280,8 +295,8 @@ func rewindRollupWatermarkTx(ctx context.Context, tx *sql.Tx, earliestMinuteTs i
 // UpsertTrafficBatch merges same-device IPv4/IPv6 rows in Go before writing to SQLite,
 // ensuring one canonical row per (granularity, ts, client_key), and rewinds rollup_watermark
 // if late-arriving minute rows land in an already-rolled-up hour.
-func (s *Store) UpsertTrafficBatch(ctx context.Context, clients []ClientTrafficRow, flows []TrafficFlowRow, countries []CountryTrafficRow) error {
-	if s == nil || s.metrics == nil || (len(clients) == 0 && len(flows) == 0 && len(countries) == 0) {
+func (s *Store) UpsertTrafficBatch(ctx context.Context, clients []ClientTrafficRow, flows []TrafficFlowRow, countries []CountryTrafficRow, dims ...TrafficDimRow) error {
+	if s == nil || s.metrics == nil || len(clients)+len(flows)+len(countries)+len(dims) == 0 {
 		return nil
 	}
 	mergedClients, earliestMinuteTs := mergeClientTrafficRows(clients, 0)
@@ -297,6 +312,9 @@ func (s *Store) UpsertTrafficBatch(ctx context.Context, clients []ClientTrafficR
 		var err error
 		earliestMinuteTs, err = upsertCountryTrafficTx(ctx, tx, countries, earliestMinuteTs)
 		if err != nil {
+			return err
+		}
+		if earliestMinuteTs, err = upsertTrafficDimsTx(ctx, tx, dims, earliestMinuteTs); err != nil {
 			return err
 		}
 		rewindRollupWatermarkTx(ctx, tx, earliestMinuteTs)
@@ -337,7 +355,7 @@ func (s *Store) LoadTrafficSeriesRange(ctx context.Context, granularity int, sta
 }
 
 func (s *Store) queryClientTrafficRows(ctx context.Context, granularity int, whereClause string, args []any) ([]ClientTrafficRow, error) {
-	rows, err := s.metrics.readDB.QueryContext(ctx, `SELECT ts, client_key, client_ip, proxy_down, proxy_up, direct_down, direct_up,
+	rows, err := s.metrics.readDB.QueryContext(ctx, `SELECT ts, client_key, client_ip, proxy_down, proxy_up, direct_down, direct_up, other_down, other_up,
 		peak_down_bps, peak_up_bps, conns, tcp_conns, udp_conns
 		FROM client_traffic_series `+whereClause+` ORDER BY ts ASC`, args...)
 	if err != nil {
@@ -349,7 +367,7 @@ func (s *Store) queryClientTrafficRows(ctx context.Context, granularity int, whe
 		var r ClientTrafficRow
 		r.Granularity = granularity
 		if err := rows.Scan(&r.Ts, &r.ClientKey, &r.ClientIP, &r.ProxyDown, &r.ProxyUp,
-			&r.DirectDown, &r.DirectUp, &r.PeakDownBps, &r.PeakUpBps, &r.Conns, &r.TCPConns, &r.UDPConns); err != nil {
+			&r.DirectDown, &r.DirectUp, &r.OtherDown, &r.OtherUp, &r.PeakDownBps, &r.PeakUpBps, &r.Conns, &r.TCPConns, &r.UDPConns); err != nil {
 			return nil, err
 		}
 		if !strings.HasPrefix(r.ClientKey, "ip:") {
@@ -376,7 +394,7 @@ func (s *Store) queryTrafficFlowRows(ctx context.Context, granularity int, where
 			&isProxy, &trunc, &r.DownBytes, &r.UpBytes, &r.Conns); err != nil {
 			return nil, err
 		}
-		r.IsProxy = isProxy != 0
+		r.IsProxy, r.Mixed = isProxy != 0, isProxy == 2
 		r.Truncated = trunc != 0
 		if !strings.HasPrefix(r.ClientKey, "ip:") {
 			r.ClientMAC = r.ClientKey
@@ -387,7 +405,7 @@ func (s *Store) queryTrafficFlowRows(ctx context.Context, granularity int, where
 }
 
 func (s *Store) queryCountryTrafficRows(ctx context.Context, granularity int, whereClause string, args []any) ([]CountryTrafficRow, error) {
-	rows, err := s.metrics.readDB.QueryContext(ctx, `SELECT ts, country, direct_bytes, proxy_bytes, down_bytes, up_bytes, conns
+	rows, err := s.metrics.readDB.QueryContext(ctx, `SELECT ts, country, direct_bytes, proxy_bytes, down_bytes, up_bytes, conns, direct_conns, proxy_conns
 		FROM dst_country_agg `+whereClause+` ORDER BY ts ASC`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("load dst_country_agg: %w", err)
@@ -397,7 +415,7 @@ func (s *Store) queryCountryTrafficRows(ctx context.Context, granularity int, wh
 	for rows.Next() {
 		var r CountryTrafficRow
 		r.Granularity = granularity
-		if err := rows.Scan(&r.Ts, &r.Country, &r.DirectBytes, &r.ProxyBytes, &r.DownBytes, &r.UpBytes, &r.Conns); err != nil {
+		if err := rows.Scan(&r.Ts, &r.Country, &r.DirectBytes, &r.ProxyBytes, &r.DownBytes, &r.UpBytes, &r.Conns, &r.DirectConns, &r.ProxyConns); err != nil {
 			return nil, err
 		}
 		countries = append(countries, r)

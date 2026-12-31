@@ -66,6 +66,8 @@ type LiveConnection struct {
 		Host            string         `json:"host"`
 		DestinationIP   string         `json:"destinationIP"`
 		DestinationPort ConnectionPort `json:"destinationPort"`
+		// The address dialled: the server itself for DIRECT, the node when proxied.
+		RemoteDestination string `json:"remoteDestination"`
 	} `json:"metadata"`
 }
 

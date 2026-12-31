@@ -181,6 +181,8 @@ export interface LiveTelemetryPayload {
     kernelVersion?: string;
     cpuPct?: number;
     cpuCores?: [number, number, number, number];
+    deviceModel?: string;
+    fanPwmPercent?: number;
     memUsedGb?: number;
     memTotalGb?: number;
     uptimeSec?: number;
@@ -192,6 +194,8 @@ export interface LiveTelemetryPayload {
     load1?: number;
     wanIp?: string;
     wanProto?: string;
+    wanInterface?: string;
+    wanCellular?: boolean;
     wanAddress?: NetworkSnapshot["router"]["wanAddress"];
     wanIsp?: string;
     wanAsn?: string;
@@ -287,6 +291,7 @@ export interface LiveTelemetryPayload {
     core?: string;
     tunStack?: string;
     mihomoConnections?: number;
+    undeterminedConnections?: number;
     processBytes?: number;
     proxyBytes?: number;
     directBytes?: number;
@@ -398,15 +403,16 @@ export function defaultPortMeta(
   id: string,
   peerName?: string,
   wanOnline?: boolean,
-  isWan = false
+  /** Set only on the port that carries the uplink. */
+  uplink?: string
 ): Pick<EthernetPort, "role" | "label" | "connectedTo" | "zone" | "vlanLabel" | "cableNote"> {
-  if (isWan) {
+  if (uplink) {
     return {
       role: "WAN1",
-      label: `${id.toUpperCase()} / WAN`,
-      connectedTo: wanOnline ? tr("上联 WAN") : undefined,
+      label: `${id.toUpperCase()} / ${uplink}`,
+      connectedTo: wanOnline ? tr("上联 {0}", uplink) : undefined,
       zone: "external",
-      vlanLabel: "WAN",
+      vlanLabel: uplink,
       cableNote: undefined,
     };
   }
@@ -488,9 +494,10 @@ export function createLiveBaseSnapshot(): NetworkSnapshot {
       wan1UpMbps: undefined,
       wan1LatencyMs: undefined,
       wan2LatencyMs: undefined,
+      uplinkName: "WAN",
       ispName: "WAN",
       ispPeakMbps: 1000,
-      publicState: tr("WAN 未连接"),
+      publicState: tr("{0} 未连接", "WAN"),
     },
     apNodes: [],
     switches: [],

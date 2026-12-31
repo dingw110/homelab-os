@@ -475,7 +475,7 @@ func (a *Agent) refreshAsyncMetrics() {
 		rprovs = (opsBridge{a}).fetchMihomoRuleProviders()
 		mihomoOK = true
 		(opsBridge{a}).refreshMihomoMeta(false)
-		if wanIP, _ := a.cachedWANAddress(); wanIP != "" {
+		if wanIP := a.cachedUplink().IPv4(); wanIP != "" {
 			_, _, _ = a.resolveWanISP(wanIP)
 		}
 	}()

@@ -481,10 +481,10 @@ func CollectExposure(ctx context.Context, deps ExposureDeps) ExposureView {
 	data, nerr := deps.RunCmd(ctx, "nft", "-n", "list", "ruleset")
 	var kernel []ExposureEntry
 	var complete bool
-	if name := deps.Site.WANName(); nerr == nil && config.ValidInterfaceName(name) {
-		raw, statusErr := deps.RunCmd(ctx, "ubus", "call", "network.interface."+name, "status")
-		if statusErr == nil {
-			kernel, complete = KernelExposure(data, ParseWANStatus(raw).L3Device)
+	if nerr == nil {
+		raw, dumpErr := deps.RunCmd(ctx, "ubus", "call", "network.interface", "dump")
+		if dumpErr == nil {
+			kernel, complete = KernelExposure(data, ParseUplink(raw, deps.Site).L3Device)
 		}
 	}
 	out := MergeExposure(rules, kernel, map[string]bool{"static": err == nil, "upnp": leases.Known, "kernel": complete})

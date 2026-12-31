@@ -62,7 +62,8 @@ func TestTrafficLeaseCadenceReplay(t *testing.T) {
 			t.Fatal("long-lived flow lost or double counted bytes")
 		}
 		end := replayFrame(50)
-		total := b.DirectDown + b.DirectUp + b.ProxyDown + b.ProxyUp
+		missed := b.Classes[RouteShortLived]
+		total := b.DirectDown + b.DirectUp + b.ProxyDown + b.ProxyUp + missed.Down + missed.Up
 		if total != end.UploadTotal+end.DownloadTotal {
 			t.Fatal("global counters lost closed flows")
 		}

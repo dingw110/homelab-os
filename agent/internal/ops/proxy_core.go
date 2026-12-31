@@ -270,6 +270,8 @@ func BuildMihomoTelemetry(sum *traffic.LiveMihomoConnSummary, snap MihomoCachedS
 		mode = "rule"
 	}
 	return model.MihomoTelemetry{
+		UndeterminedConnections: sum.UndeterminedConnections,
+
 		Online:            sum.Online,
 		ProcessBytes:      sum.ProcessBytes,
 		MihomoConnections: sum.MihomoConnections,

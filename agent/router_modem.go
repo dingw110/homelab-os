@@ -14,13 +14,18 @@ type carrier struct {
 }
 
 type modemStatus struct {
-	Carriers []carrier           `json:"carriers"`
-	Bands    map[string][]string `json:"bands"`
-	Prefer   []string            `json:"prefer"`
-	Running  *bool               `json:"running"`
-	RX       *uint64             `json:"rx"`
-	TX       *uint64             `json:"tx"`
-	Failed   []string            `json:"failed"`
+	Manufacturer string              `json:"manufacturer,omitempty"`
+	Name         string              `json:"name,omitempty"`
+	Revision     string              `json:"revision,omitempty"`
+	IMEITail     string              `json:"imeiTail,omitempty"`
+	Temperature  *float64            `json:"temperature,omitempty"`
+	Carriers     []carrier           `json:"carriers"`
+	Bands        map[string][]string `json:"bands"`
+	Prefer       []string            `json:"prefer"`
+	Running      *bool               `json:"running"`
+	RX           *uint64             `json:"rx"`
+	TX           *uint64             `json:"tx"`
+	Failed       []string            `json:"failed"`
 }
 
 var metricKey = regexp.MustCompile(`(?i)^(?:(LTE|NR5G-NSA|NR5G-SA|NR5G|NR|NSA|SA|5G|4G)[ _-]+)?(network_mode|band|(?:SS-)?(?:rsrp|rsrq|sinr)|rssi)( \(CA\))?$`)
@@ -28,20 +33,26 @@ var metricValue = regexp.MustCompile(`^[a-zA-Z0-9 .,/()+_-]{1,80}$`)
 var longIdentifier = regexp.MustCompile(`[0-9]{11,}`)
 var bandID = regexp.MustCompile(`^[0-9]{1,4}$`)
 
+// safeReading accepts short printable values that cannot hold an IMEI, IMSI or ICCID.
+func safeReading(value string) bool {
+	return metricValue.MatchString(value) && !longIdentifier.MatchString(value)
+}
+
 func readModem(section string, run localCommand) *modemStatus {
 	m := &modemStatus{Carriers: []carrier{}, Bands: map[string][]string{}}
-	args, _ := json.Marshal(map[string]string{"config_section": section})
 	for _, op := range []struct {
 		name   string
 		decode func([]byte) bool
 	}{
 		{"cell_info", m.decodeCells},
+		{"base_info", m.decodeBase},
+		{"sim_info", m.decodeSIM},
 		{"get_lockband", m.decodeBands},
 		{"get_network_prefer", m.decodePrefer},
 		{"get_stats", m.decodeStats},
 		{"dial_status", m.decodeDial},
 	} {
-		b, e := run("ubus", "call", "qmodem", op.name, string(args))
+		b, e := callQModem(run, section, op.name)
 		if e != nil || !op.decode(b) {
 			m.Failed = append(m.Failed, op.name)
 		}
@@ -81,7 +92,7 @@ func (m *modemStatus) decodeCells(b []byte) bool {
 		// Placeholders still delimit carriers, but never become readings.
 		state.seen[key] = true
 		value := strings.Trim(string(item.Value), `"`)
-		if value == "null" || value == "-" || !metricValue.MatchString(value) || longIdentifier.MatchString(value) {
+		if value == "null" || value == "-" || !safeReading(value) {
 			continue
 		}
 		if state.signal == nil {

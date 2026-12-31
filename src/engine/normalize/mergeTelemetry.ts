@@ -1,5 +1,7 @@
+import { chassisModel } from "../../components/chassisModels.ts";
 import { tr, trServer } from "../../i18n/index.ts";
 import { formatClock } from "../../lib/format.ts";
+import { uplinkLabel, uplinkName } from "../../lib/uplink.ts";
 import { mainPath, mergeRates, observedHours, subscriptionOrder } from "../monitor.ts";
 import { setPrivateDomains } from "../appCategory.ts";
 import { setProxyView } from "../siteHints.ts";
@@ -64,19 +66,21 @@ export function mergeLiveTelemetry(
 
   const wanOnline = sys.wanOnline === true;
   const wanIpStr = typeof sys.wanIp === "string" && sys.wanIp ? sys.wanIp : undefined;
-  const protocol = cleanStr(sys.wanProto);
-  const protocolLabel = protocol === "pppoe" ? "PPPoE" : protocol.toUpperCase();
-  const uplink = protocolLabel ? `WAN (${protocolLabel})` : "WAN";
-  const publicState = wanOnline ? uplink : tr("WAN 未连接");
-  const wanLabel = wanOnline && wanIpStr ? `${uplink} / ${wanIpStr}` : publicState;
+  const uplink = uplinkName(sys);
+  const publicState = wanOnline ? uplinkLabel(sys) : tr("{0} 未连接", uplink);
 
   const tailscaleRaw =
     live?.tailscale && typeof live.tailscale === "object" && !Array.isArray(live.tailscale)
       ? live.tailscale
       : undefined;
 
+  const chassis = chassisModel(sys.deviceModel ?? base.router.deviceModel);
   const nextRouterRaw = {
     ...base.router,
+    deviceModel: chassis.id,
+    model: chassis.name,
+    cpuModel: chassis.id === "h5000m" ? "—" : base.router.cpuModel,
+    fanPwmPercent: finiteNum(sys.fanPwmPercent),
     osVersion: (typeof sys.osVersion === "string" && sys.osVersion) || base.router.osVersion,
     kernelVersion:
       typeof sys.kernelVersion === "string" && sys.kernelVersion
@@ -106,7 +110,8 @@ export function mergeLiveTelemetry(
     carrierHopMs: finiteNum(sys.wanHopMs),
     wanIp: wanIpStr,
     wanAddress: wanIpStr ? sys.wanAddress : undefined,
-    ispName: wanLabel,
+    uplinkName: uplink,
+    ispName: publicState,
     ispDisplay: typeof sys.wanIsp === "string" && sys.wanIsp ? sys.wanIsp : undefined,
     ispAsn: typeof sys.wanAsn === "string" && sys.wanAsn ? sys.wanAsn : undefined,
     ispCarrierId: sys.wanCarrierId || undefined,
@@ -334,7 +339,13 @@ export function mergeLiveTelemetry(
     const egress =
       typeof f.egress === "string" ? f.egress : typeof f.chain === "string" ? f.chain : "";
     const rule = typeof f.rule === "string" ? f.rule : "";
-    const rulePayload = typeof f.rulePayload === "string" ? f.rulePayload : "";
+    // The agent labels kernel-forwarded flows in Chinese. A payload from the user's own rules stays as it is.
+    const rulePayload =
+      f.rulePayload === "内核直连" ? tr("绕过 OpenClash（内核转发）")
+      : f.rulePayload === "来源未确定" ? tr("来源未确定")
+      : typeof f.rulePayload === "string" ? f.rulePayload : "";
+    const undetermined = egress === "UNKNOWN";
+    const blocked = egress === "REJECT" || egress === "REJECT-DROP";
     const portNum = finiteNum(f.port);
     const dlMb = finiteNum(f.downloadMb);
     const ulMb = finiteNum(f.uploadMb);
@@ -369,8 +380,8 @@ export function mergeLiveTelemetry(
       protocol: typeof f.network === "string" && f.network.toUpperCase() === "UDP" ? "QUIC/UDP" : "TCP/TLS",
       appId: "globe",
       ruleMatched: rulePayload ? `${rule}(${rulePayload})` : rule,
-      action: egress === "REJECT" ? "block" : f.isProxy ? "proxy" : "allow",
-      egress,
+      action: undetermined ? "unknown" : blocked ? "block" : f.isProxy ? "proxy" : "allow",
+      egress: undetermined ? tr("未确定") : egress,
       rateMbps,
       chain: f.chain,
       totalBytes: currBytes,
@@ -451,6 +462,7 @@ export function mergeLiveTelemetry(
         core: mihomoRaw.core || "mihomo",
         tunStack: mihomoRaw.tunStack?.trim() || undefined,
         mihomoConnections: finiteNum(mihomoRaw.mihomoConnections),
+        undeterminedConnections: finiteNum(mihomoRaw.undeterminedConnections),
         processBytes: finiteNum(mihomoRaw.processBytes),
         proxyBytes: finiteNum(mihomoRaw.proxyBytes),
         directBytes: finiteNum(mihomoRaw.directBytes),

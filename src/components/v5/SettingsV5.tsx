@@ -97,7 +97,7 @@ export function SettingsV5({ section, onSelectSection, onCloseSection, snap: sna
       setSysMsg(
         ok
           ? { tone: "ok", text: tr("已触发重拨，约 10 秒恢复") }
-          : { tone: "err", text: tr("PPPoE 重拨命令失败") },
+          : { tone: "err", text: tr("重连外网失败") },
       );
     } finally {
       setBusyKey(null);
@@ -158,7 +158,7 @@ export function SettingsV5({ section, onSelectSection, onCloseSection, snap: sna
             onClick={() => void handleWanReconnect()}
             className={`u5-btn ${armedKey === "wan" ? "u5-btn-danger" : "u5-btn-secondary"}`}
           >
-            {armedKey === "wan" ? tr("确认 PPPoE 重拨") : tr("PPPoE 重拨")}
+            {armedKey === "wan" ? tr("确认重连外网") : tr("重连外网")}
           </button>
           <button
             type="button"

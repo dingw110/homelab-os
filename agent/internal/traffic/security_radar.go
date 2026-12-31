@@ -232,14 +232,15 @@ func aggregateRadarBuckets(
 			} else if cp.mac == "" && mac != "" {
 				cp.mac = mac
 			}
-			tot := cs.ProxyDown + cs.ProxyUp + cs.DirectDown + cs.DirectUp
+			down, up := cs.Bytes()
+			tot := down + up
 			cp.bytes24h += tot
 			if mUnix >= cutoff15m {
 				cp.bytes15m += tot
 			}
 			if mUnix >= cutoff1h {
-				cp.up1h += cs.ProxyUp + cs.DirectUp
-				cp.down1h += cs.ProxyDown + cs.DirectDown
+				cp.up1h += up
+				cp.down1h += down
 			}
 		}
 
@@ -294,9 +295,7 @@ func accumulateRadarWindowBucket(agg *radarAggregation, bk *TrafficMinuteBucket,
 			if cur.Host == "" {
 				cur.Host = d.Host
 			}
-			if cur.Egress == "" {
-				cur.Egress = d.Egress
-			}
+			MergeRoute(&cur.Egress, &cur.IsProxy, &cur.Mixed, d.Egress, d.IsProxy, d.Mixed)
 		}
 	}
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"homelab-agent/internal/config"
+	gw "homelab-agent/internal/gateway"
 	"homelab-agent/internal/sysx"
 	"net"
 	"os"
@@ -60,11 +61,10 @@ func readLanIPv4(site *config.SiteConfig) string {
 	return ""
 }
 
-func (a *Agent) cachedWANAddress() (string, string) {
+func (a *Agent) cachedUplink() gw.WANStatus {
 	a.cache.mu.RLock()
-	wan := a.cache.cachedWAN
-	a.cache.mu.RUnlock()
-	return wan.IPv4(), wan.Proto
+	defer a.cache.mu.RUnlock()
+	return a.cache.cachedWAN
 }
 
 func (a *Agent) readSystem(conntrackTotal int) SystemTelemetry {
@@ -78,7 +78,9 @@ func (a *Agent) readSystem(conntrackTotal int) SystemTelemetry {
 		out.ConntrackCount = &v
 	}
 	out.LanIP = readLanIPv4(a.siteConfig())
-	out.WanIP, out.WanProto = a.cachedWANAddress()
+	uplink := a.cachedUplink()
+	out.WanIP, out.WanProto = uplink.IPv4(), uplink.Proto
+	out.WanInterface, out.WanCellular = uplink.Name, uplink.Cellular()
 	out.WanOnline = out.WanIP != ""
 	out.WanAddress = a.rates.wanAddress.Load().Current(out.WanIP, time.Now())
 
@@ -111,6 +113,7 @@ func (a *Agent) readSystem(conntrackTotal int) SystemTelemetry {
 	}
 	if b, err := os.ReadFile("/proc/meminfo"); err == nil {
 		var totalKB, availKB uint64
+		var availErr error = strconv.ErrSyntax
 		for _, line := range strings.Split(string(b), "\n") {
 			if strings.HasPrefix(line, "MemTotal:") {
 				fields := strings.Fields(line)
@@ -120,15 +123,17 @@ func (a *Agent) readSystem(conntrackTotal int) SystemTelemetry {
 			} else if strings.HasPrefix(line, "MemAvailable:") {
 				fields := strings.Fields(line)
 				if len(fields) >= 2 {
-					availKB, _ = strconv.ParseUint(fields[1], 10, 64)
+					availKB, availErr = strconv.ParseUint(fields[1], 10, 64)
 				}
 			}
 		}
 		if totalKB > 0 {
 			totalGB := round1(float64(totalKB) / (1024 * 1024))
-			usedGB := round1(float64(totalKB-availKB) / (1024 * 1024))
 			out.MemTotalGB = &totalGB
-			out.MemUsedGB = &usedGB
+			if availErr == nil && availKB <= totalKB {
+				usedGB := round1(float64(totalKB-availKB) / (1024 * 1024))
+				out.MemUsedGB = &usedGB
+			}
 		}
 	}
 	if b, err := os.ReadFile("/proc/stat"); err == nil {
@@ -171,7 +176,12 @@ func (a *Agent) readSystem(conntrackTotal int) SystemTelemetry {
 		}
 		a.rates.mu.Unlock()
 	}
-	out.TempC = readCPUTempCPtr("/sys/class/thermal/thermal_zone*")
+	out.DeviceModel = deviceModel(a.siteConfig().DeviceModel, "/tmp/sysinfo/model")
+	if out.DeviceModel == "h5000m" {
+		out.TempC, out.FanPWMPercent = h5000Sensors("/sys/class")
+	} else {
+		out.TempC = readCPUTempCPtr("/sys/class/thermal/thermal_zone*")
+	}
 	if b, err := os.ReadFile("/sys/class/powercap/intel-rapl:0/energy_uj"); err == nil {
 		if uj, err := strconv.ParseUint(strings.TrimSpace(string(b)), 10, 64); err == nil {
 			now := time.Now()

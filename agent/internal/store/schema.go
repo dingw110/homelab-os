@@ -25,6 +25,7 @@ var metricsTableNames = []string{
 	"client_traffic_series",
 	"traffic_flow_agg",
 	"dst_country_agg",
+	"traffic_dim_agg",
 	"collection_gaps",
 	"wan_health_series",
 	"port_metrics",
@@ -286,6 +287,31 @@ var metricsMigrations = []migration{
 			`ALTER TABLE dst_country_agg ADD COLUMN up_bytes INTEGER NOT NULL DEFAULT 0`,
 		},
 	},
+	{
+		version: 3,
+		name:    "003_traffic_routes",
+		ddl: []string{
+			`ALTER TABLE dst_country_agg ADD COLUMN direct_conns INTEGER NOT NULL DEFAULT 0`,
+			`ALTER TABLE dst_country_agg ADD COLUMN proxy_conns INTEGER NOT NULL DEFAULT 0`,
+			// Bytes that were neither direct nor proxied (blocked, undetermined).
+			`ALTER TABLE client_traffic_series ADD COLUMN other_down INTEGER NOT NULL DEFAULT 0`,
+			`ALTER TABLE client_traffic_series ADD COLUMN other_up INTEGER NOT NULL DEFAULT 0`,
+			// Complete sums per route class, rule and exit (Minute 24h + Hour 90d)
+			`CREATE TABLE IF NOT EXISTS traffic_dim_agg (
+				granularity INTEGER NOT NULL,
+				ts INTEGER NOT NULL,
+				dim TEXT NOT NULL,
+				key TEXT NOT NULL,
+				egress TEXT NOT NULL DEFAULT '',
+				detail TEXT NOT NULL DEFAULT '',
+				route INTEGER NOT NULL DEFAULT 0,
+				down_bytes INTEGER NOT NULL DEFAULT 0,
+				up_bytes INTEGER NOT NULL DEFAULT 0,
+				conns INTEGER NOT NULL DEFAULT 0,
+				PRIMARY KEY (granularity, ts, dim, key)
+			) WITHOUT ROWID`,
+		},
+	},
 }
 
 func applyMigrations(db *sql.DB, migs []migration, targetVer int) error {
@@ -305,7 +331,20 @@ func applyMigrations(db *sql.DB, migs []migration, targetVer int) error {
 		return fmt.Errorf("%w: schema_migrations=%d binary=%d", ErrSchemaTooNew, current, targetVer)
 	}
 
+	// Repair a legacy crash after the ledger committed but before the header update.
+	var header int
+	if err := db.QueryRow("PRAGMA user_version").Scan(&header); err != nil {
+		return err
+	}
+	if header < current {
+		if _, err := db.Exec(fmt.Sprintf("PRAGMA user_version = %d", current)); err != nil {
+			return fmt.Errorf("repair user_version: %w", err)
+		}
+	}
 	for _, m := range migs {
+		if m.version > targetVer {
+			break
+		}
 		if m.version <= current {
 			continue
 		}
@@ -326,11 +365,12 @@ func applyMigrations(db *sql.DB, migs []migration, targetVer int) error {
 			_ = tx.Rollback()
 			return fmt.Errorf("record migration v%d: %w", m.version, err)
 		}
+		if _, err := tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", m.version)); err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("set user_version=%d: %w", m.version, err)
+		}
 		if err := tx.Commit(); err != nil {
 			return fmt.Errorf("commit migration v%d: %w", m.version, err)
-		}
-		if _, err := db.Exec(fmt.Sprintf("PRAGMA user_version = %d", m.version)); err != nil {
-			return fmt.Errorf("set user_version=%d: %w", m.version, err)
 		}
 		current = m.version
 	}

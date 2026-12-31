@@ -1,25 +1,27 @@
 package config
 
+// AutoWAN reports that no uplink is configured, so the active default route decides.
+func (s *SiteConfig) AutoWAN() bool {
+	return s == nil || s.WANInterface == ""
+}
+
+// WANName is the configured uplink, or the OpenWrt convention when none is set.
 func (s *SiteConfig) WANName() string {
-	if s == nil || s.WANInterface == "" {
+	if s.AutoWAN() {
 		return "wan"
 	}
 	return s.WANInterface
 }
 
-func (s *SiteConfig) MatchesWAN6(name string) bool {
-	return s.WAN6Priority(name) > 0
-}
-
-// WAN6Priority returns zero for unrelated interfaces. Higher values win.
-func (s *SiteConfig) WAN6Priority(name string) int {
+// WAN6Priority ranks name as the IPv6 sibling of the uplink wan.
+// It returns zero for unrelated interfaces. Higher values win.
+func (s *SiteConfig) WAN6Priority(wan, name string) int {
 	if s != nil && s.WAN6Interface != "" {
 		if name == s.WAN6Interface {
 			return 4
 		}
 		return 0
 	}
-	wan := s.WANName()
 	switch name {
 	case wan + "6":
 		return 3

@@ -180,7 +180,8 @@ func (tc *TrafficCollector) totals24h(now time.Time) *trafficTotals {
 		}
 		seen = true
 		totals.Proxy += b.ProxyDown + b.ProxyUp
-		totals.Total += b.ProxyDown + b.ProxyUp + b.DirectDown + b.DirectUp
+		down, up := b.NonProxy()
+		totals.Total += b.ProxyDown + b.ProxyUp + down + up
 	}
 	for _, b := range tc.sealed {
 		add(b)

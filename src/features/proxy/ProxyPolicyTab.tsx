@@ -18,6 +18,7 @@ import {
 } from "../../engine/liveAdapter";
 import { defaultExpanded, isHiddenPolicyGroup, selectionPath } from "../../engine/monitor";
 import { fmtBytes, fmtCount } from "../../lib/format";
+import { ROUTE_BADGE, routeLabel, routeTone } from "../../lib/routeTone";
 import { AutopilotCard } from "../../components/AutopilotCard";
 import { CapsuleSeg, MobileGlassHeader, OutlineSeg, SafeModePicker } from "../../components/v5/UniFiPrimitives";
 import {
@@ -429,22 +430,14 @@ function PolicyGroupTelemetryCard({
                       {label}
                     </td>
                     <td>
-                      <span
-                        className={`u5-badge ${
-                          row.isProxy
-                            ? "bg-[var(--u5-blue-soft)] text-[var(--u5-blue)]"
-                            : "bg-[var(--u5-ok-soft)] text-[var(--u5-ok)]"
-                        }`}
-                      >
-                        {row.egress || (row.isProxy ? tr("代理") : tr("直连"))}
-                      </span>
+                      <span className={`u5-badge ${ROUTE_BADGE[routeTone(row)]}`} title={row.egress}>{routeLabel(row)}</span>
                     </td>
                     <td className="u5-mono whitespace-nowrap text-right text-[length:var(--u5-fs-sm)]">
                       <span className="text-[var(--rate-up)]">↑{fmtBytes(row.up)}</span>{" "}
                       <span className="text-[var(--rate-down)]">↓{fmtBytes(row.down)}</span>
                     </td>
                     <td className="u5-mono text-right text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-2)]">
-                      {row.conns > 0 ? fmtCount(row.conns) : "—"}
+                      {fmtCount(row.conns)}
                     </td>
                     <td className="u5-mono text-right font-semibold text-[var(--u5-ink)]">{fmtBytes(row.total)}</td>
                   </tr>

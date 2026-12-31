@@ -99,10 +99,8 @@ func TestInventoryGETHandlers(t *testing.T) {
 				return nil, errors.New("fixture failed")
 			}
 			return []byte(inventoryNFT), nil
-		case "ubus call network.interface.USB status":
-			return []byte(`{"l3_device":"pppoe-wan"}`), nil
 		case "ubus call network.interface dump":
-			return []byte(`{"interface":[{"interface":"lab","ipv4-address":[{"address":"192.0.2.1","mask":24}]}]}`), nil
+			return []byte(`{"interface":[{"interface":"USB","l3_device":"pppoe-wan"},{"interface":"lab","ipv4-address":[{"address":"192.0.2.1","mask":24}]}]}`), nil
 		default:
 			t.Fatal("unexpected command", c)
 			return nil, nil
@@ -489,8 +487,8 @@ table inet proxy {
 func TestConfiguredWANStatus(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("PATH", dir)
-	rhcWriteStubBin(t, dir, "ubus", `[ "$*" = "call network.interface.USB status" ] || exit 1
- echo '{"up":true,"device":"usb0","l3_device":"usb0"}'`)
+	rhcWriteStubBin(t, dir, "ubus", `[ "$*" = "call network.interface dump" ] || exit 1
+ echo '{"interface":[{"interface":"wan","up":true,"l3_device":"eth1","route":[{"target":"0.0.0.0","mask":0}]},{"interface":"USB","up":true,"device":"usb0","l3_device":"usb0"}]}'`)
 	a := &Agent{}
 	a.life.ctx = t.Context()
 	a.life.site = &config.SiteConfig{WANInterface: "USB"}
