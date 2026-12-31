@@ -328,17 +328,33 @@ type radioScanEntry struct {
 }
 
 var (
-	reRadioESSID = regexp.MustCompile(`ESSID:\s*"([^"]*)"`)
-	reRadioChan  = regexp.MustCompile(`Channel:\s*(\d+)\s*\(([^)]+)\)`)
-	reRadioTxPwr = regexp.MustCompile(`Tx-Power:\s*(-?\d+)\s*dBm`)
-	reRadioNoise = regexp.MustCompile(`Noise:\s*(-?\d+)\s*dBm`)
-	reRadioRate  = regexp.MustCompile(`Bit Rate:\s*([0-9.]+)\s*MBit/s`)
-	reRadioWidth = regexp.MustCompile(`^width:\s*(\d+)\s*MHz$`)
+	reRadioHTMode = regexp.MustCompile(`\bHT Mode:\s*(?:VHT|HT|HE|EHT)(20|40|80\+80|80|160|320)(?:[+-])?(?:\s|$)`)
+	reRadioESSID  = regexp.MustCompile(`ESSID:\s*(?:"([^"]*)"|(.+))$`)
+	reRadioChan   = regexp.MustCompile(`Channel:\s*(\d+)\s*\(([^)]+)\)`)
+	reRadioTxPwr  = regexp.MustCompile(`Tx-Power:\s*(-?\d+)\s*dBm`)
+	reRadioNoise  = regexp.MustCompile(`Noise:\s*(-?\d+)\s*dBm`)
+	reRadioRate   = regexp.MustCompile(`Bit Rate:\s*([0-9.]+)\s*MBit/s`)
+	reRadioWidth  = regexp.MustCompile(`^width:\s*(\d+)\s*MHz$`)
 )
 
 func applyRadioInfoLine(r *RadioTelemetry, trim string) {
-	if m := reRadioESSID.FindStringSubmatch(trim); len(m) == 2 {
+	if m := reRadioESSID.FindStringSubmatch(trim); m != nil {
 		r.SSID = m[1]
+		if m[2] != "" {
+			r.SSID = strings.TrimSpace(m[2])
+		}
+		if strings.EqualFold(r.SSID, "unknown") {
+			r.SSID = ""
+		}
+		return
+	}
+	if m := reRadioHTMode.FindStringSubmatch(trim); m != nil {
+		// Two non-contiguous 80 MHz segments provide 160 MHz in total.
+		if m[1] == "80+80" {
+			r.WidthMHz = 160
+		} else {
+			r.WidthMHz, _ = strconv.Atoi(m[1])
+		}
 	}
 	if m := reRadioChan.FindStringSubmatch(trim); len(m) == 3 {
 		r.Channel, _ = strconv.Atoi(m[1])
@@ -522,7 +538,14 @@ func (a *Agent) refreshRadios(force bool) ([]RadioTelemetry, string) {
 	}
 	a.wireless.mu.Unlock()
 
-	radios, ok := fetchXiaomiAPRadios(a.life.ctx)
+	var radios []RadioTelemetry
+	var ok bool
+	if _, configured := activeSite().PrimaryAP(); configured {
+		radios, ok = fetchXiaomiAPRadios(a.life.ctx)
+	} else {
+		radios, _ = collectLocalWiFi(a.life.ctx)
+		ok = len(radios) > 0
+	}
 	a.wireless.mu.Lock()
 	a.wireless.radiosChecked = time.Now()
 	var apSnap map[string]apClientInfo
