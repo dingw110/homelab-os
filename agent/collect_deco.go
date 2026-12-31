@@ -167,8 +167,8 @@ func (a *Agent) refreshAPClients() {
 	if _, configured := activeSite().PrimaryAP(); configured {
 		clients, ok = fetchXiaomiAPTrafficd(a.life.ctx)
 	} else {
-		_, clients = collectLocalWiFi(a.life.ctx)
-		ok = clients != nil
+		a.refreshRadios(true)
+		return
 	}
 	state := deco.Failed
 	if ok {

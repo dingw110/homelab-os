@@ -284,17 +284,18 @@ export function normalizeClients(
                 : 72
         : undefined;
 
-    const resolvedUplinkLabel =
+    const localAP = uplinkNodeId === "local-ap";
+    const resolvedUplinkLabel = localAP ? tr("无线 AP") :
       uplinkNodeId === "router"
         ? tr("主路由有线")
         : uplinkNodeId
           ? apNameById.get(uplinkNodeId) ?? uplinkNodeId
           : undefined;
-    const rxMbps = finiteNum(c.rxMbps);
-    const txMbps = finiteNum(c.txMbps);
+    const rxMbps = localAP ? undefined : finiteNum(c.rxMbps);
+    const txMbps = localAP ? undefined : finiteNum(c.txMbps);
     const uptimeSec = finiteNum(c.uptimeSec);
     // Totals come from the AP. The gateway sends 0 for a wired device: not measured, not zero.
-    const apTotals = decoNodes.length === 0 && (c.band !== "wired" || Boolean(c.totalRxGb || c.totalTxGb));
+    const apTotals = !localAP && decoNodes.length === 0 && (c.band !== "wired" || Boolean(c.totalRxGb || c.totalTxGb));
 
     nextClients.push({
       id: mac.toLowerCase().replace(/:/g, "-"),

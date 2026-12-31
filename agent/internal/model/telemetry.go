@@ -180,6 +180,7 @@ type ClientTelemetry struct {
 	SSID          string    `json:"ssid,omitempty"`
 	UplinkNode    string    `json:"uplinkNode"`
 	SignalDbm     int       `json:"signalDbm,omitempty"`
+	NoiseDbm      int       `json:"noiseDbm,omitempty"`
 	SNR           int       `json:"snr,omitempty"`
 	LinkSpeedMbps int       `json:"linkSpeedMbps,omitempty"`
 	RxMbps        float64   `json:"rxMbps"`

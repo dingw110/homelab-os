@@ -383,6 +383,7 @@ func buildClientsAndIPv4Maps(
 			c.Band = ap.Band
 			c.SSID = ap.SSID
 			c.SignalDbm = ap.SignalDbm
+			c.NoiseDbm = ap.NoiseDbm
 			c.SNR = ap.SNR
 			c.LinkSpeedMbps = ap.LinkSpeedMbps
 			c.RxMbps = ap.RxMbps

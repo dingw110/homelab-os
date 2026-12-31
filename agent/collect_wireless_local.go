@@ -1,7 +1,7 @@
 package main
 
 import (
-	"context"
+	"errors"
 	"os/exec"
 	"regexp"
 	"strconv"
@@ -9,10 +9,14 @@ import (
 	"time"
 
 	"homelab-agent/internal/config"
-	"homelab-agent/internal/sysx"
 )
 
+const localAPNode = "local-ap"
+
 var (
+	localNoise   = regexp.MustCompile(`(?:/|noise:)\s*(-[0-9]+)\s*dBm`)
+	localSNR     = regexp.MustCompile(`(?i)snr[: ]+([0-9]+)`)
+	localRate    = regexp.MustCompile(`(?i)^(?:rx|tx)(?: bitrate)?:\s*([0-9.]+)\s*M(?:Bit/s|bps)`)
 	localHeader  = regexp.MustCompile(`^(\S+)\s+ESSID:`)
 	localChannel = regexp.MustCompile(`^channel (\d+) \((\d+) MHz\), width: (\d+) MHz`)
 	localStation = regexp.MustCompile(`^(Station )?([[:xdigit:]]{2}(:[[:xdigit:]]{2}){5})(\s|$)`)
@@ -80,83 +84,145 @@ func parseLocalRadios(raw string, iw bool) []RadioTelemetry {
 
 func parseLocalStations(raw string, r RadioTelemetry) map[string]apClientInfo {
 	clients := make(map[string]apClientInfo)
+	// Client consumers have two RF buckets. Keep the exact frequency on the radio.
+	band := ""
+	switch r.Band {
+	case "5 GHz", "6 GHz":
+		band = "5g"
+	case "2.4 GHz":
+		band = "2.4g"
+	}
 	var mac string
 	for _, line := range strings.Split(raw, "\n") {
 		s := strings.TrimSpace(line)
-		if m := localStation.FindStringSubmatch(s); m != nil {
-			mac = strings.ToUpper(m[2])
-			clients[mac] = apClientInfo{Online: true, Ifname: r.Iface, SSID: r.SSID, Band: r.Band, UplinkNode: config.RouterNode}
-		} else if mac == "" || !strings.HasPrefix(s, "signal:") {
+		header := localStation.FindStringSubmatch(s)
+		if header != nil {
+			mac = strings.ToUpper(header[2])
+			clients[mac] = apClientInfo{Online: true, Ifname: r.Iface, SSID: r.SSID, Band: band, UplinkNode: localAPNode}
+		}
+		if mac == "" {
 			continue
 		}
-		if m := localSignal.FindStringSubmatch(s); m != nil {
-			c := clients[mac]
-			c.SignalDbm, _ = strconv.Atoi(m[1])
-			clients[mac] = c
+		c := clients[mac]
+		if strings.HasPrefix(s, "signal:") || header != nil {
+			if m := localSignal.FindStringSubmatch(s); m != nil {
+				c.SignalDbm, _ = strconv.Atoi(m[1])
+			}
 		}
+		if m := localNoise.FindStringSubmatch(s); m != nil {
+			c.NoiseDbm, _ = strconv.Atoi(m[1])
+		}
+		if m := localSNR.FindStringSubmatch(s); m != nil {
+			c.SNR, _ = strconv.Atoi(m[1])
+		}
+		if c.SNR == 0 && c.NoiseDbm < c.SignalDbm && c.SignalDbm < 0 {
+			c.SNR = c.SignalDbm - c.NoiseDbm
+		}
+		// The client model has one PHY rate. Use the faster reported direction.
+		if m := localRate.FindStringSubmatch(s); m != nil {
+			if rate, err := strconv.ParseFloat(m[1], 64); err == nil {
+				c.LinkSpeedMbps = max(c.LinkSpeedMbps, int(rate))
+			}
+		}
+		clients[mac] = c
 	}
 	return clients
 }
 
-func collectLocalWiFi(parent context.Context) ([]RadioTelemetry, map[string]apClientInfo) {
-	ctx, cancel := context.WithTimeout(parent, 3*time.Second)
-	defer cancel()
-	_, err := exec.LookPath("iwinfo")
-	return readLocalWiFi(err != nil, func(name string, args ...string) ([]byte, error) {
-		return sysx.Command(ctx, name, args...).Output()
-	})
+type localCommand func(string, ...string) ([]byte, error)
+type localWiFiCache struct {
+	radios     []RadioTelemetry
+	discovered time.Time
+	iw         bool
+	lastOK     map[string]time.Time
+	clients    map[string]apClientInfo
+}
+type localPoll struct {
+	radios    []RadioTelemetry
+	clients   map[string]apClientInfo
+	stationOK map[string]bool
+	ok        bool
 }
 
-func readLocalWiFi(iw bool, run func(string, ...string) ([]byte, error)) ([]RadioTelemetry, map[string]apClientInfo) {
-	var raw []byte
-	var err error
-	if iw {
-		raw, err = run("iw", "dev")
-	} else {
-		raw, err = run("iwinfo")
+func discoverLocalRadios(run localCommand) ([]RadioTelemetry, bool, bool) {
+	raw, err := run("iwinfo")
+	radios := parseLocalRadios(string(raw), false)
+	if err != nil || len(radios) == 0 {
+		dev, iwErr := run("iw", "dev")
+		if iwErr != nil {
+			return nil, false, err == nil && errors.Is(iwErr, exec.ErrNotFound)
+		}
+		return parseLocalRadios(string(dev), true), true, true
 	}
-	if err != nil {
-		return nil, nil
-	}
-	radios := parseLocalRadios(string(raw), iw)
 	var fallback map[string]RadioTelemetry
-	clients := make(map[string]apClientInfo)
-	healthy := radios[:0]
-	for _, r := range radios {
-		if !iw && (r.SSID == "" || r.WidthMHz == 0) {
-			if fallback == nil {
-				fallback = make(map[string]RadioTelemetry)
-				if dev, err := run("iw", "dev"); err == nil {
-					for _, ap := range parseLocalRadios(string(dev), true) {
-						fallback[ap.Iface] = ap
-					}
+	for i := range radios {
+		r := &radios[i]
+		if r.SSID != "" && r.WidthMHz != 0 {
+			continue
+		}
+		if fallback == nil {
+			fallback = make(map[string]RadioTelemetry)
+			if dev, err := run("iw", "dev"); err == nil {
+				for _, ap := range parseLocalRadios(string(dev), true) {
+					fallback[ap.Iface] = ap
 				}
 			}
-			if r.SSID == "" {
-				r.SSID = fallback[r.Iface].SSID
-			}
-			if r.WidthMHz == 0 {
-				r.WidthMHz = fallback[r.Iface].WidthMHz
-			}
 		}
+		if r.SSID == "" {
+			r.SSID = fallback[r.Iface].SSID
+		}
+		if r.WidthMHz == 0 {
+			r.WidthMHz = fallback[r.Iface].WidthMHz
+		}
+	}
+	return radios, false, true
+}
+
+// A successful empty inventory means Wi-Fi is off. A failed discovery must
+// neither clear the station cache immediately nor refresh its expiry.
+func (cache *localWiFiCache) read(now time.Time, run localCommand) localPoll {
+	p := localPoll{clients: make(map[string]apClientInfo), stationOK: make(map[string]bool)}
+	discovered := true
+	if cache.discovered.IsZero() || now.Sub(cache.discovered) >= time.Minute {
+		cache.radios, cache.iw, discovered = discoverLocalRadios(run)
+		if discovered {
+			cache.discovered = now
+		}
+	}
+	p.ok = discovered && len(cache.radios) == 0
+	nextOK := make(map[string]time.Time)
+	for _, r := range cache.radios {
 		var out []byte
-		if iw {
+		var err error
+		if cache.iw {
 			out, err = run("iw", "dev", r.Iface, "station", "dump")
 		} else {
 			out, err = run("iwinfo", r.Iface, "assoclist")
 		}
+		p.stationOK[r.Iface] = err == nil
 		if err != nil {
 			continue
 		}
+		nextOK[r.Iface] = now
+		p.ok = true
 		stations := parseLocalStations(string(out), r)
 		r.ClientsCount = len(stations)
-		healthy = append(healthy, r)
+		p.radios = append(p.radios, r)
 		for mac, c := range stations {
-			clients[mac] = c
+			p.clients[mac] = c
 		}
 	}
-	if len(healthy) == 0 {
-		return nil, nil
+	for mac, c := range cache.clients {
+		healthy, exists := p.stationOK[c.Ifname]
+		last := cache.lastOK[c.Ifname]
+		if healthy || (!exists && discovered) || now.Sub(last) > apFresh {
+			continue
+		}
+		if _, moved := p.clients[mac]; !moved {
+			p.clients[mac] = c
+			nextOK[c.Ifname] = last
+		}
 	}
-	return healthy, clients
+	cache.lastOK, cache.clients = nextOK, p.clients
+	return p
 }

@@ -456,7 +456,7 @@ func (a *Agent) refreshAsyncMetrics() {
 		defer recoverTask("async.ap")
 		defer wg.Done()
 		a.refreshAPClients()
-		if needRadioCheck && a.life.ctx.Err() == nil {
+		if _, external := activeSite().PrimaryAP(); external && needRadioCheck && a.life.ctx.Err() == nil {
 			a.refreshRadios(false)
 		}
 	}()

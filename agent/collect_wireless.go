@@ -329,7 +329,7 @@ type radioScanEntry struct {
 
 var (
 	reRadioHTMode = regexp.MustCompile(`\bHT Mode:\s*(?:VHT|HT|HE|EHT)(20|40|80\+80|80|160|320)(?:[+-])?(?:\s|$)`)
-	reRadioESSID  = regexp.MustCompile(`ESSID:\s*(?:"([^"]*)"|(.+))$`)
+	reRadioESSID  = regexp.MustCompile(`ESSID:\s*(?:"(.*)"|(.+))$`)
 	reRadioChan   = regexp.MustCompile(`Channel:\s*(\d+)\s*\(([^)]+)\)`)
 	reRadioTxPwr  = regexp.MustCompile(`Tx-Power:\s*(-?\d+)\s*dBm`)
 	reRadioNoise  = regexp.MustCompile(`Noise:\s*(-?\d+)\s*dBm`)
@@ -343,7 +343,7 @@ func applyRadioInfoLine(r *RadioTelemetry, trim string) {
 		if m[2] != "" {
 			r.SSID = strings.TrimSpace(m[2])
 		}
-		if strings.EqualFold(r.SSID, "unknown") {
+		if m[2] != "" && strings.EqualFold(r.SSID, "unknown") {
 			r.SSID = ""
 		}
 		return
@@ -530,7 +530,8 @@ func (a *Agent) refreshRadios(force bool) ([]RadioTelemetry, string) {
 	a.wireless.radiosMu.Lock()
 	defer a.wireless.radiosMu.Unlock()
 	a.wireless.mu.Lock()
-	if !force && len(a.wireless.cachedRadios) > 0 && time.Since(a.wireless.radiosChecked) < 45*time.Second {
+	_, external := activeSite().PrimaryAP()
+	if !force && (len(a.wireless.cachedRadios) > 0 || !external) && time.Since(a.wireless.radiosChecked) < 45*time.Second {
 		cp := append([]RadioTelemetry(nil), a.wireless.cachedRadios...)
 		ts := a.wireless.radiosUpdatedAt
 		a.wireless.mu.Unlock()
@@ -540,13 +541,27 @@ func (a *Agent) refreshRadios(force bool) ([]RadioTelemetry, string) {
 
 	var radios []RadioTelemetry
 	var ok bool
-	if _, configured := activeSite().PrimaryAP(); configured {
+	var localClients map[string]apClientInfo
+	if external {
 		radios, ok = fetchXiaomiAPRadios(a.life.ctx)
 	} else {
-		radios, _ = collectLocalWiFi(a.life.ctx)
-		ok = len(radios) > 0
+		ctx, cancel := context.WithTimeout(a.life.ctx, 3*time.Second)
+		defer cancel()
+		poll := a.wireless.local.read(time.Now(), func(name string, args ...string) ([]byte, error) {
+			return sysx.Command(ctx, name, args...).Output()
+		})
+		if a.life.ctx.Err() == nil {
+			radios, localClients, ok = poll.radios, poll.clients, poll.ok
+			a.wireless.apFailures.observe(a.sub.notify, "ap", "主 AP", ok)
+		}
 	}
 	a.wireless.mu.Lock()
+	if localClients != nil {
+		a.wireless.apClients = localClients
+		if ok {
+			a.wireless.apLastOk = time.Now()
+		}
+	}
 	a.wireless.radiosChecked = time.Now()
 	var apSnap map[string]apClientInfo
 	if ok {
@@ -561,7 +576,7 @@ func (a *Agent) refreshRadios(force bool) ([]RadioTelemetry, string) {
 	res := append([]RadioTelemetry(nil), a.wireless.cachedRadios...)
 	updated := a.wireless.radiosUpdatedAt
 	a.wireless.mu.Unlock()
-	if ok && a.sub.radioHistory != nil {
+	if ok && len(radios) > 0 && a.sub.radioHistory != nil {
 		a.sub.radioHistory.Record(time.Now(), radios, apSnap)
 	}
 	return res, updated

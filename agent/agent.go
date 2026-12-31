@@ -200,6 +200,7 @@ type agentWirelessState struct {
 	apFailures      failureStreak
 	deco            deco.Source
 	radiosMu        sync.Mutex
+	local           localWiFiCache // protected by radiosMu
 	cachedRadios    []RadioTelemetry
 	radiosChecked   time.Time
 	radiosSampled   time.Time
