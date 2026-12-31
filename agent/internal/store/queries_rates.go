@@ -36,6 +36,7 @@ type ClientThroughputResponse struct {
 	PeakDownMbps   float64                 `json:"peakDownMbps"`
 	PeakUpMbps     float64                 `json:"peakUpMbps"`
 	Points         []ClientThroughputPoint `json:"points"`
+	HasData        bool                    `json:"hasData"`
 }
 
 type throughputWindowSpec struct {
@@ -222,6 +223,7 @@ func (s *Store) QueryClientThroughput(ctx context.Context, mac, ip, window strin
 	if err != nil {
 		return resp, err
 	}
+	resp.HasData = len(buckets) > 0
 	resp.Points = buildThroughputPoints(spec, buckets, loc, &resp)
 	return resp, nil
 }

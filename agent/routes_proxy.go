@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"homelab-agent/internal/httpx"
@@ -9,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 )
 
 func (a *Agent) rejectProxyWrite(w http.ResponseWriter) bool {
@@ -22,6 +24,7 @@ func (a *Agent) rejectProxyWrite(w http.ResponseWriter) bool {
 type proxyRoutes struct{ a *Agent }
 
 func (h proxyRoutes) register(mux *http.ServeMux) {
+	mux.HandleFunc("/api/v1/mihomo/rules", h.handleRules)
 	mux.HandleFunc("/api/v1/mihomo/select", h.handleMihomoSelect)
 	mux.HandleFunc("/api/v1/mihomo/mode", h.handleMihomoMode)
 	mux.HandleFunc("/api/v1/mihomo/delay", h.handleMihomoDelay)
@@ -278,4 +281,29 @@ func (h proxyRoutes) handleMihomoRulesUpdate(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	writeJSON(w, map[string]any{"ok": true, "updated": updated, "total": len(provs)})
+}
+
+func (h proxyRoutes) handleRules(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeAPIError(w, 405, httpx.CodeMethodNotAllowed, "method not allowed")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	resp, err := (opsBridge{h.a}).mihomoReqCtx(ctx, http.MethodGet, "/rules", nil)
+	if err == nil {
+		defer resp.Body.Close()
+		var result struct {
+			Rules []struct {
+				Type    string `json:"type"`
+				Payload string `json:"payload"`
+				Proxy   string `json:"proxy"`
+			} `json:"rules"`
+		}
+		if resp.StatusCode == 200 && json.NewDecoder(io.LimitReader(resp.Body, 16<<20)).Decode(&result) == nil && result.Rules != nil {
+			writeJSON(w, result)
+			return
+		}
+	}
+	writeAPIError(w, http.StatusBadGateway, httpx.CodeUpstreamError, "rules unavailable")
 }

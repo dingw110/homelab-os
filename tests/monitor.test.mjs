@@ -208,3 +208,27 @@ test('wanOnline requires strict boolean true and flow rate avoids bogus spikes a
   });
   assert.ok(s4.flows[0].rateMbps > 4 && s4.flows[0].rateMbps < 4.5, `Expected ~4.19 Mbps, got ${s4.flows[0].rateMbps}`);
 });
+
+test("IPv6 proxy flows use the neighbor MAC and retain raw bytes and full chains", () => {
+  const mac = "02:00:00:00:00:ab";
+  const flow = { id: "sample", sourceIp: "2001:db8::5", sourceMac: mac, totalBytes: 7, chain: "Group → Exit → Node" };
+  const snap = mergeLiveTelemetry(createLiveBaseSnapshot(), {
+    timestamp: 1000, system: {}, ports: [], clients: [{ mac, ip: "192.0.2.4", alias: "device-1" }],
+    mihomo: { online: true, flows: [flow], core: "OpenClash (mihomo)" },
+  }, true);
+  assert.equal(snap.flows[0].clientName, "device-1");
+  assert.equal(snap.flows[0].totalBytes, 7);
+  assert.equal(snap.flows[0].chain, flow.chain);
+  assert.equal(snap.mihomo.core, "OpenClash (mihomo)");
+  assert.equal(snap.mihomo.tunStack, createLiveBaseSnapshot().mihomo.tunStack);
+});
+
+test("proxy stack follows backend data independently of core and reconnect", () => {
+  const base = createLiveBaseSnapshot();
+  const live = { timestamp: 1000, system: {}, ports: [], clients: [], mihomo: { online: true, core: "OpenClash (mihomo)" } };
+  const withStack = mergeLiveTelemetry(base, { ...live, mihomo: { ...live.mihomo, tunStack: "tproxy" } });
+  assert.equal(withStack.mihomo.tunStack, "tproxy");
+  assert.equal(mergeLiveTelemetry(withStack, live).mihomo.tunStack, undefined);
+  const offline = mergeLiveTelemetry(base, { ...live, mihomo: { online: false } });
+  assert.equal(mergeLiveTelemetry(offline, live).mihomo.tunStack, undefined);
+});

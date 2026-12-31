@@ -1,0 +1,4 @@
+2001:db8:2::11 dev br-lan lladdr 02:00:00:00:00:01 STALE 
+2001:db8:1::11 dev br-lan lladdr 02:00:00:00:00:01 REACHABLE 
+2001:db8:6::11 dev br-lan FAILED 
+2001:db8:1::12 dev br-lan lladdr 02:00:00:00:00:01 STALE 

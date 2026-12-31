@@ -1,3 +1,4 @@
+import { RouterStatus } from "../../features/hardware/RouterStatus";
 import { tr } from "../../i18n/index.ts";
 import { useContext, useEffect, useMemo, useState } from "react";
 import {
@@ -134,6 +135,7 @@ export function HardwareRadioV5({
       <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-4 px-4 py-4 lg:gap-6 lg:px-8 lg:py-6">
         {mobileHeader}
         <div role="tabpanel" aria-label={tr("射频与信道")} className="u5-radio-panel flex flex-col gap-4 lg:gap-6">
+          <RouterStatus clients={snap.clients} />
           <HardwareRadioSection snap={snap} compact={compact} onSelectClient={onSelectClient} />
         </div>
       </div>

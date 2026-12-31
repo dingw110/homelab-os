@@ -288,8 +288,8 @@ export interface DomainStat {
 export interface RuleProvider {
   id: string;
   name: string;
-  behavior: "domain" | "ipcidr" | "classical";
-  target: string;
+  sourceLabel?: string;
+  behavior?: "domain" | "ipcidr" | "classical";
   ruleCount: number;
   hits: number;
   trafficGb: number;
@@ -324,7 +324,8 @@ export interface LiveFlow {
   action: "proxy" | "allow" | "block";
   egress: string;
   rateMbps: number;
-  totalMb: number;
+  chain?: string;
+  totalBytes?: number;
 }
 
 export interface ZoneFirewallRule {
@@ -502,9 +503,14 @@ export interface NetworkSnapshot {
     online: boolean;
     version: string;
     mode: MihomoMode;
-    tunStack: string;
+    core?: string;
+    tunStack?: string;
     memoryMb?: number;
     activeConnections?: number;
+    mihomoConnections?: number;
+    processBytes?: number;
+    proxyBytes?: number;
+    directBytes?: number;
     proxyTrafficGb?: number;
     directTrafficGb?: number;
     proxyRateMbps?: number;

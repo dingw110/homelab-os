@@ -1,3 +1,4 @@
+import { fmtBytes } from "../../lib/format";
 import { tr } from "../../i18n/index.ts";
 import {
   IconActivity as Activity,
@@ -93,7 +94,7 @@ export function ClientFlowLogSection({
                 </div>
                 <div className="u5-mono shrink-0 whitespace-nowrap text-right">
                   <div className="font-semibold text-[var(--u5-ink)]">{fmtCompactRate(f.rateMbps)}</div>
-                  <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{f.totalMb.toFixed(1)} MB</div>
+                  <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{fmtBytes(f.totalBytes)}</div>
                 </div>
               </div>
             ))}

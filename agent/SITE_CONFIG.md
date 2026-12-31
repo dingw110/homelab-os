@@ -224,3 +224,13 @@ With no entries in `apNodes`, the agent reads local AP radios and associated cli
 ## Listen address
 
 The agent listens on loopback by default. To bind to the gateway’s Tailscale address, add `-listen 100.x.y.z:4180` to the agent startup command. Replace the placeholder with the local Tailscale address and add it to `allowedHosts` in `site.json` (for example, `"allowedHosts": ["100.x.y.z"]`). Include any hostname used by the browser too, without a port, to avoid HTTP 403. The agent retries an unassigned listen address for up to 60 seconds before exiting. This is a command-line flag, separate from `site.json`.
+
+## Local router status
+
+The hardware radio tab requests `GET /api/v1/router/status` while visible. Local Wi-Fi and LAN DHCP status need no extra configuration. The modem panel and all qmodem calls are disabled by default. To enable the panel, set the following in `site.json` using the router's qmodem section identifier.
+
+```json
+{"modem":{"backend":"qmodem","section":"2_1"}}
+```
+
+Only the exact backend `qmodem` with a section of 1–64 ASCII letters, digits or underscores enables collection. The agent serializes five read calls with a two-second timeout each and caches the status for ten seconds. Traffic counters come directly from qmodem. Band lists show the configured selections.

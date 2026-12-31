@@ -1,0 +1,8 @@
+{"modem_info":[
+  {"key":"LTE RSRP","value":-90},
+  {"key":"NR5G-NSA RSRP","value":"-97"},
+  {"key":"LTE RSSI","value":-76},
+  {"key":"NR5G-NSA SS-RSRP","value":-98},
+  {"key":"NR5G-NSA Physical Cell ID (CA)","value":"123456"},
+  {"key":"ARFCN (CA)","value":"234567"}
+]}

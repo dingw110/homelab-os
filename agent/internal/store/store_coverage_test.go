@@ -384,3 +384,11 @@ func TestMetricsTrafficThroughputAndSparklines(t *testing.T) {
 	cancel()
 	st.RunMaintenanceLoop(cctx)
 }
+
+func TestEmptyClientThroughput(t *testing.T) {
+	st := openTestStore(t)
+	resp, err := st.QueryClientThroughput(t.Context(), "02:00:00:00:00:ab", "", "1h", time.Now())
+	if err != nil || resp.HasData || len(resp.Points) == 0 {
+		t.Fatalf("empty throughput: %v, %d points", err, len(resp.Points))
+	}
+}

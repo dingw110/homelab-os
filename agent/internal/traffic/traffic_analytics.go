@@ -147,6 +147,7 @@ type TrafficRatePoint struct {
 
 // Shared parsed /connections snapshot published once every 2s for BOTH telemetry and analytics.
 type LiveMihomoConnSummary struct {
+	ProcessBytes     uint64
 	ProxyRatePending bool // restored history without a fresh interval yet
 	ProxyRates       []model.RateSample
 	Rates            []model.RateSample

@@ -1,8 +1,5 @@
 /** English UI text, keyed by the Chinese source passed to tr(). Grouped by the file that uses a text first. */
 export const EN: Record<string, string> = {
-  "代理处于只读模式": "Proxy is read-only",
-  "{0}（只读）": "{0} (read-only)",
-  "代理只读": "Read-only",
   // punctuation used to join texts
   "，": ", ",
   "：": ": ",
@@ -668,6 +665,7 @@ export const EN: Record<string, string> = {
   "↓ 下行": "↓ Download",
   "收起明细": "Hide details",
   // components/observe/api.ts
+  "代理处于只读模式": "Proxy is read-only",
   "观测接口响应": "Observation response",
   "DNS 改写响应": "DNS rewrite response",
   "网关未响应": "Gateway not responding",
@@ -1081,6 +1079,7 @@ export const EN: Record<string, string> = {
   "网速，上方上传，下方下载，{0}": "Throughput, upload above, download below, {0}",
   "网速，上方上传，下方下载": "Throughput, upload above, download below",
   // components/v5/primitives/FormPrimitives.tsx
+  "{0}（只读）": "{0} (read-only)",
   "磁盘休眠待机": "Disk asleep",
   "读取 {0} MB/s  写入 {1} MB/s": "Read {0} MB/s  Write {1} MB/s",
   "智能分流": "Smart routing",
@@ -1174,7 +1173,6 @@ export const EN: Record<string, string> = {
   "HTTPS 自动证书反代 (Cloudflare DNS-01)": "HTTPS reverse proxy with auto certificates (Cloudflare DNS-01)",
   "智能家居中枢 (米家 / HomeKit)": "Smart home hub (Mijia / HomeKit)",
   "网盘聚合与 WebDAV (Infuse)": "Cloud drive aggregator & WebDAV (Infuse)",
-  "未启动 (Nikki 已停止)": "Not running (Nikki stopped)",
   "随 Nikki 代理分流": "Follows Nikki proxy routing",
   // engine/normalize/clientsAndPorts.ts
   "智能灯带": "Smart LED strip",
@@ -1227,7 +1225,6 @@ export const EN: Record<string, string> = {
   "{0} 等 {1} 台": "{0} and others, {1} total",
   // engine/normalize/mergeTelemetry.ts
   "实时连接 /var/run/docker.sock ({0})": "Live via /var/run/docker.sock ({0})",
-  "底座直连": "Direct from host",
   "宿主机实时运行中": "Running live on the host",
   "已开机自启，当前停止": "Starts at boot, now stopped",
   "已关闭": "Turned off",
@@ -1803,6 +1800,19 @@ export const EN: Record<string, string> = {
   "活跃": "Active",
   "前面板 I/O 与网桥 MAC 分布": "Front I/O & bridge MAC distribution",
   "{0}: {1} 台": "{0}: {1}",
+  // features/hardware/RouterStatus.tsx
+  "路由状态不可用": "Router status unavailable",
+  "静态租约": "Static leases",
+  "活跃租约": "Active leases",
+  "租期": "Lease time",
+  "地址数量": "Pool size",
+  "起始偏移": "Start offset",
+  "本机无线网络": "Local Wi-Fi",
+  "锁频配置": "Band lock",
+  "首选网络": "Preferred networks",
+  "拨号状态": "Dial status",
+  "部分数据不可用": "Some data unavailable",
+  "蜂窝网络": "Cellular",
   // features/hardware/HardwareThermalSection.tsx
   "{0} {1}°C / 回差保持 {2}%": "{0} {1}°C / hysteresis hold {2}%",
   "{0} {1}°C / 停转": "{0} {1}°C / stopped",
@@ -2018,7 +2028,16 @@ export const EN: Record<string, string> = {
   "吞吐": "Throughput",
   "决策日志 ({0})": "Decision log ({0})",
   "暂无切换或异常事件记录": "No switches or issues",
+  // features/proxy/MainRules.tsx
+  "主规则": "Main rules",
+  "搜索主规则": "Search main rules",
+  "主规则不可用": "Main rules unavailable",
+  "更多规则": "More rules",
   // features/proxy/ProxyFlowsTab.tsx
+  "内核直连 {0}": "Kernel direct {0}",
+  "显示 {0} / 共 {1}": "Showing {0} of {1}",
+  "活跃连接流量": "Active traffic",
+  "mihomo 启动以来": "Since mihomo started",
   "连接已结束": "Connection closed",
   "快照已过期": "Snapshot is stale",
   "出口节点": "Exit node",
@@ -2095,7 +2114,6 @@ export const EN: Record<string, string> = {
   "{0} / {1} 可用": "{0} / {1} available",
   "规则集名称": "Rule set",
   "匹配类型": "Match type",
-  "默认指向": "Default target",
   "规则条数": "Rules",
   "最近更新": "Last updated",
   "近期智能切换记录": "Recent autopilot switches",
@@ -2107,13 +2125,10 @@ export const EN: Record<string, string> = {
   "全部命中规则连接": "Connections of all matching rules",
   "当前活跃 {0} 条连接": "{0} active {0|connection|connections}",
   "当前无活跃连接": "No active connections",
-  "直接绑定规则集": "Directly bound rule sets",
-  "共 {0} 条规则": "{0} rules",
   "相关命中 {0} 个规则集": "{0} matching rule {0|set|sets}",
   "命中规则（24H 前 {0} 条）": "Matching rules (top {0}, 24h)",
   "命中规则 (24H)": "Matching rules (24h)",
   "当前出口": "Current exit",
-  "关联规则集明细": "Related rule sets",
   "正在加载该策略组近 24 小时命中数据…": "Loading 24-hour hits for this group…",
   "近 24 小时暂无命中该策略组的规则记录，可点击右上角查看全部规则集。": "No rules hit this group in the last 24 hours. Use the top right button to view all rule sets.",
   "全部测延迟": "Test all latency",
@@ -2192,6 +2207,7 @@ export const EN: Record<string, string> = {
   "检查更新": "Check for updates",
   "审计日志": "Audit log",
   // features/speed/SpeedHeroSection.tsx
+  "代理只读": "Read-only",
   "测速过程趋势曲线，蓝色上传，绿色下载": "Speed test curve, upload in blue, download in green",
   "上传峰值 {0}": "Upload peak {0}",
   "下载峰值 {0}": "Download peak {0}",

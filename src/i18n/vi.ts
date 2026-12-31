@@ -1,8 +1,5 @@
 /** Văn bản giao diện tiếng Việt, khóa là bản gốc tiếng Trung truyền vào tr(). Nhóm theo file dùng chuỗi đó đầu tiên. */
 export const VI: Record<string, string> = {
-  "代理处于只读模式": "Proxy đang ở chế độ chỉ đọc",
-  "{0}（只读）": "{0} (chỉ đọc)",
-  "代理只读": "Chỉ đọc",
   // punctuation used to join texts
   "，": ", ",
   "：": ": ",
@@ -668,6 +665,7 @@ export const VI: Record<string, string> = {
   "↓ 下行": "↓ Download",
   "收起明细": "Thu gọn chi tiết",
   // components/observe/api.ts
+  "代理处于只读模式": "Proxy đang ở chế độ chỉ đọc",
   "观测接口响应": "Phản hồi quan trắc",
   "DNS 改写响应": "Phản hồi viết lại DNS",
   "网关未响应": "Gateway không phản hồi",
@@ -1081,6 +1079,7 @@ export const VI: Record<string, string> = {
   "网速，上方上传，下方下载，{0}": "Tốc độ mạng, phía trên upload, phía dưới download, {0}",
   "网速，上方上传，下方下载": "Tốc độ mạng, phía trên upload, phía dưới download",
   // components/v5/primitives/FormPrimitives.tsx
+  "{0}（只读）": "{0} (chỉ đọc)",
   "磁盘休眠待机": "Ổ đĩa ngủ chờ",
   "读取 {0} MB/s  写入 {1} MB/s": "Đọc {0} MB/s  Ghi {1} MB/s",
   "智能分流": "Phân luồng thông minh",
@@ -1174,7 +1173,6 @@ export const VI: Record<string, string> = {
   "HTTPS 自动证书反代 (Cloudflare DNS-01)": "Reverse proxy HTTPS chứng chỉ tự động (Cloudflare DNS-01)",
   "智能家居中枢 (米家 / HomeKit)": "Trung tâm nhà thông minh (Mijia / HomeKit)",
   "网盘聚合与 WebDAV (Infuse)": "Gộp ổ cloud và WebDAV (Infuse)",
-  "未启动 (Nikki 已停止)": "Chưa khởi động (Nikki đã dừng)",
   "随 Nikki 代理分流": "Theo phân luồng proxy Nikki",
   // engine/normalize/clientsAndPorts.ts
   "智能灯带": "Dải đèn thông minh",
@@ -1227,7 +1225,6 @@ export const VI: Record<string, string> = {
   "{0} 等 {1} 台": "{0} cùng các thiết bị khác, tổng {1} thiết bị",
   // engine/normalize/mergeTelemetry.ts
   "实时连接 /var/run/docker.sock ({0})": "Kết nối thời gian thực /var/run/docker.sock ({0})",
-  "底座直连": "Direct từ host",
   "宿主机实时运行中": "Đang chạy trực tiếp trên máy chủ",
   "已开机自启，当前停止": "Đã bật tự khởi động khi mở máy, hiện đang dừng",
   "已关闭": "Đã tắt",
@@ -1803,6 +1800,19 @@ export const VI: Record<string, string> = {
   "活跃": "Đang hoạt động",
   "前面板 I/O 与网桥 MAC 分布": "I/O mặt trước và phân bố MAC bridge",
   "{0}: {1} 台": "{0}: {1} máy",
+  // features/hardware/RouterStatus.tsx
+  "路由状态不可用": "Không có trạng thái bộ định tuyến",
+  "静态租约": "Thuê tĩnh",
+  "活跃租约": "Thuê đang hoạt động",
+  "租期": "Thời hạn",
+  "地址数量": "Số địa chỉ",
+  "起始偏移": "Vị trí bắt đầu",
+  "本机无线网络": "Wi-Fi nội bộ",
+  "锁频配置": "Khóa băng tần",
+  "首选网络": "Mạng ưu tiên",
+  "拨号状态": "Trạng thái kết nối",
+  "部分数据不可用": "Thiếu một số dữ liệu",
+  "蜂窝网络": "Mạng di động",
   // features/hardware/HardwareThermalSection.tsx
   "{0} {1}°C / 回差保持 {2}%": "{0} {1}°C / giữ trễ {2}%",
   "{0} {1}°C / 停转": "{0} {1}°C / đã dừng quay",
@@ -2018,7 +2028,16 @@ export const VI: Record<string, string> = {
   "吞吐": "Throughput",
   "决策日志 ({0})": "Nhật ký quyết định ({0})",
   "暂无切换或异常事件记录": "Chưa có ghi chép chuyển đổi hay bất thường",
+  // features/proxy/MainRules.tsx
+  "主规则": "Quy tắc chính",
+  "搜索主规则": "Tìm quy tắc chính",
+  "主规则不可用": "Không tải được quy tắc",
+  "更多规则": "Thêm quy tắc",
   // features/proxy/ProxyFlowsTab.tsx
+  "内核直连 {0}": "Kernel Direct {0}",
+  "显示 {0} / 共 {1}": "Hiện {0} / {1}",
+  "活跃连接流量": "Lưu lượng đang hoạt động",
+  "mihomo 启动以来": "Từ khi chạy mihomo",
   "连接已结束": "Kết nối đã kết thúc",
   "快照已过期": "Snapshot đã cũ",
   "出口节点": "Node đường ra",
@@ -2095,7 +2114,6 @@ export const VI: Record<string, string> = {
   "{0} / {1} 可用": "{0} / {1} khả dụng",
   "规则集名称": "Tên bộ quy tắc",
   "匹配类型": "Kiểu khớp",
-  "默认指向": "Đích mặc định",
   "规则条数": "Số quy tắc",
   "最近更新": "Cập nhật gần nhất",
   "近期智能切换记录": "Ghi chép chuyển thông minh gần đây",
@@ -2107,13 +2125,10 @@ export const VI: Record<string, string> = {
   "全部命中规则连接": "Kết nối của tất cả quy tắc khớp",
   "当前活跃 {0} 条连接": "Đang có {0} kết nối hoạt động",
   "当前无活跃连接": "Hiện không có kết nối hoạt động",
-  "直接绑定规则集": "Bộ quy tắc gắn trực tiếp",
-  "共 {0} 条规则": "Tổng {0} quy tắc",
   "相关命中 {0} 个规则集": "Khớp {0} bộ quy tắc liên quan",
   "命中规则（24H 前 {0} 条）": "Quy tắc khớp (top {0} trong 24H)",
   "命中规则 (24H)": "Quy tắc khớp (24H)",
   "当前出口": "Đường ra hiện tại",
-  "关联规则集明细": "Chi tiết bộ quy tắc liên quan",
   "正在加载该策略组近 24 小时命中数据…": "Đang tải dữ liệu khớp 24 giờ của nhóm chính sách này…",
   "近 24 小时暂无命中该策略组的规则记录，可点击右上角查看全部规则集。": "24 giờ qua chưa có quy tắc nào khớp nhóm chính sách này, nhấn góc trên phải để xem tất cả bộ quy tắc.",
   "全部测延迟": "Đo độ trễ tất cả",
@@ -2192,6 +2207,7 @@ export const VI: Record<string, string> = {
   "检查更新": "Kiểm tra cập nhật",
   "审计日志": "Nhật ký kiểm tra",
   // features/speed/SpeedHeroSection.tsx
+  "代理只读": "Chỉ đọc",
   "测速过程趋势曲线，蓝色上传，绿色下载": "Đường cong xu hướng đo tốc độ, xanh dương là upload, xanh lá là download",
   "上传峰值 {0}": "Đỉnh upload {0}",
   "下载峰值 {0}": "Đỉnh download {0}",

@@ -489,7 +489,7 @@ func TestBridgeSyncAndHTTPCoverage(t *testing.T) {
 		Points:  []store.ClientThroughputPoint{{Ts: nowUnix}},
 	}
 	foldLiveMinuteIntoThroughput(h, &resp60, "02:00:00:00:00:77", "192.0.2.77")
-	if resp60.TotalDownBytes != 1_000_000 || resp60.TotalUpBytes != 500_000 || resp60.PeakDownMbps <= 0 || resp60.PeakUpMbps <= 0 {
+	if !resp60.HasData || resp60.TotalDownBytes != 1_000_000 || resp60.TotalUpBytes != 500_000 || resp60.PeakDownMbps <= 0 || resp60.PeakUpMbps <= 0 {
 		t.Fatalf("unexpected resp60 after fold: %+v", resp60)
 	}
 

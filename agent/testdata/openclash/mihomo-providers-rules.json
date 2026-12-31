@@ -1,0 +1,13 @@
+{
+  "providers": {
+    "Provider-A": {
+      "behavior": "Classical",
+      "format": "TextRule",
+      "name": "Provider-A",
+      "ruleCount": 76,
+      "type": "Rule",
+      "vehicleType": "HTTP",
+      "updatedAt": "2026-12-31T18:19:14.586248544+08:00"
+    }
+  }
+}

@@ -453,6 +453,7 @@ func foldLiveMinuteIntoThroughput(h Host, resp *store.ClientThroughputResponse, 
 	}
 	last := &resp.Points[len(resp.Points)-1]
 	if curTs >= last.Ts && curTs < last.Ts+int64(resp.StepSec) {
+		resp.HasData = true
 		last.DownBytes += addDown
 		last.UpBytes += addUp
 		last.ProxyBytes += addProxy

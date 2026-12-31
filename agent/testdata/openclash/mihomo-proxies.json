@@ -1,0 +1,431 @@
+{
+  "proxies": {
+    "COMPATIBLE": {
+      "alive": true,
+      "dialer-proxy": "",
+      "extra": {},
+      "history": [],
+      "id": "00000000-0000-4000-8000-000000000011",
+      "interface": "",
+      "mptcp": false,
+      "name": "COMPATIBLE",
+      "provider-name": "",
+      "routing-mark": 0,
+      "smux": false,
+      "tfo": false,
+      "type": "Compatible",
+      "udp": true,
+      "uot": false,
+      "xudp": false
+    },
+    "Group-A": {
+      "alive": true,
+      "all": [
+        "Exit-A"
+      ],
+      "dialer-proxy": "",
+      "emptyFallback": "COMPATIBLE",
+      "extra": {},
+      "hidden": false,
+      "history": [],
+      "icon": "",
+      "interface": "",
+      "mptcp": false,
+      "name": "Group-A",
+      "now": "Exit-A",
+      "provider-name": "",
+      "routing-mark": 0,
+      "smux": false,
+      "testUrl": "",
+      "tfo": false,
+      "type": "Selector",
+      "udp": true,
+      "uot": false,
+      "xudp": false
+    },
+    "DIRECT": {
+      "alive": true,
+      "dialer-proxy": "",
+      "extra": {},
+      "history": [],
+      "id": "00000000-0000-4000-8000-000000000012",
+      "interface": "",
+      "mptcp": false,
+      "name": "DIRECT",
+      "provider-name": "",
+      "routing-mark": 0,
+      "smux": false,
+      "tfo": false,
+      "type": "Direct",
+      "udp": true,
+      "uot": false,
+      "xudp": false
+    },
+    "GLOBAL": {
+      "alive": true,
+      "all": [
+        "DIRECT",
+        "REJECT",
+        "Provider-A",
+        "Node-A",
+        "Exit-A",
+        "Group-B",
+        "Group-A"
+      ],
+      "dialer-proxy": "",
+      "emptyFallback": "COMPATIBLE",
+      "extra": {},
+      "hidden": false,
+      "history": [],
+      "icon": "",
+      "interface": "",
+      "mptcp": false,
+      "name": "GLOBAL",
+      "now": "DIRECT",
+      "provider-name": "",
+      "routing-mark": 0,
+      "smux": false,
+      "testUrl": "",
+      "tfo": false,
+      "type": "Selector",
+      "udp": true,
+      "uot": false,
+      "xudp": false
+    },
+    "Provider-A": {
+      "alive": true,
+      "dialer-proxy": "",
+      "extra": {
+        "http://probe.example.com/generate_204": {
+          "alive": true,
+          "history": [
+            {
+              "time": "2026-12-31T20:49:12.288259777+08:00",
+              "delay": 209
+            },
+            {
+              "time": "2026-12-31T20:53:12.224018746+08:00",
+              "delay": 218
+            },
+            {
+              "time": "2026-12-31T20:55:12.250268997+08:00",
+              "delay": 221
+            },
+            {
+              "time": "2026-12-31T20:57:12.224403139+08:00",
+              "delay": 207
+            },
+            {
+              "time": "2026-12-31T20:59:12.259653894+08:00",
+              "delay": 214
+            },
+            {
+              "time": "2026-12-31T21:01:12.211841812+08:00",
+              "delay": 201
+            },
+            {
+              "time": "2026-12-31T21:03:12.24762095+08:00",
+              "delay": 204
+            },
+            {
+              "time": "2026-12-31T21:05:12.218829778+08:00",
+              "delay": 219
+            },
+            {
+              "time": "2026-12-31T21:07:12.219026194+08:00",
+              "delay": 204
+            },
+            {
+              "time": "2026-12-31T21:09:12.218970481+08:00",
+              "delay": 210
+            }
+          ]
+        }
+      },
+      "history": [
+        {
+          "time": "2026-12-31T20:49:12.288259777+08:00",
+          "delay": 209
+        },
+        {
+          "time": "2026-12-31T20:53:12.224018746+08:00",
+          "delay": 218
+        },
+        {
+          "time": "2026-12-31T20:55:12.250268997+08:00",
+          "delay": 221
+        },
+        {
+          "time": "2026-12-31T20:57:12.224403139+08:00",
+          "delay": 207
+        },
+        {
+          "time": "2026-12-31T20:59:12.259653894+08:00",
+          "delay": 214
+        },
+        {
+          "time": "2026-12-31T21:01:12.211841812+08:00",
+          "delay": 201
+        },
+        {
+          "time": "2026-12-31T21:03:12.24762095+08:00",
+          "delay": 204
+        },
+        {
+          "time": "2026-12-31T21:05:12.218829778+08:00",
+          "delay": 219
+        },
+        {
+          "time": "2026-12-31T21:07:12.219026194+08:00",
+          "delay": 204
+        },
+        {
+          "time": "2026-12-31T21:09:12.218970481+08:00",
+          "delay": 210
+        }
+      ],
+      "id": "00000000-0000-4000-8000-000000000013",
+      "interface": "",
+      "mptcp": false,
+      "name": "Provider-A",
+      "provider-name": "",
+      "routing-mark": 0,
+      "smux": false,
+      "tfo": false,
+      "type": "AnyTLS",
+      "udp": true,
+      "uot": true,
+      "xudp": false
+    },
+    "Exit-A": {
+      "alive": true,
+      "all": [
+        "Node-A",
+        "Provider-A"
+      ],
+      "dialer-proxy": "",
+      "emptyFallback": "COMPATIBLE",
+      "expectedStatus": "*",
+      "extra": {},
+      "fixed": "",
+      "hidden": false,
+      "history": [],
+      "icon": "",
+      "interface": "",
+      "mptcp": false,
+      "name": "Exit-A",
+      "now": "Node-A",
+      "provider-name": "",
+      "routing-mark": 0,
+      "smux": false,
+      "testUrl": "http://probe.example.com/generate_204",
+      "tfo": false,
+      "type": "Fallback",
+      "udp": true,
+      "uot": false,
+      "xudp": false
+    },
+    "Node-A": {
+      "alive": true,
+      "dialer-proxy": "",
+      "extra": {
+        "http://probe.example.com/generate_204": {
+          "alive": true,
+          "history": [
+            {
+              "time": "2026-12-31T20:49:12.288112086+08:00",
+              "delay": 215
+            },
+            {
+              "time": "2026-12-31T20:53:12.224057438+08:00",
+              "delay": 220
+            },
+            {
+              "time": "2026-12-31T20:55:16.729823719+08:00",
+              "delay": 0
+            },
+            {
+              "time": "2026-12-31T20:57:12.222437762+08:00",
+              "delay": 205
+            },
+            {
+              "time": "2026-12-31T20:59:12.25939851+08:00",
+              "delay": 217
+            },
+            {
+              "time": "2026-12-31T21:01:12.221724698+08:00",
+              "delay": 211
+            },
+            {
+              "time": "2026-12-31T21:03:12.24972748+08:00",
+              "delay": 205
+            },
+            {
+              "time": "2026-12-31T21:05:12.218723931+08:00",
+              "delay": 219
+            },
+            {
+              "time": "2026-12-31T21:07:12.220336197+08:00",
+              "delay": 205
+            },
+            {
+              "time": "2026-12-31T21:09:12.220453407+08:00",
+              "delay": 214
+            }
+          ]
+        }
+      },
+      "history": [
+        {
+          "time": "2026-12-31T20:49:12.288112086+08:00",
+          "delay": 215
+        },
+        {
+          "time": "2026-12-31T20:53:12.224057438+08:00",
+          "delay": 220
+        },
+        {
+          "time": "2026-12-31T20:55:16.729823719+08:00",
+          "delay": 0
+        },
+        {
+          "time": "2026-12-31T20:57:12.222437762+08:00",
+          "delay": 205
+        },
+        {
+          "time": "2026-12-31T20:59:12.25939851+08:00",
+          "delay": 217
+        },
+        {
+          "time": "2026-12-31T21:01:12.221724698+08:00",
+          "delay": 211
+        },
+        {
+          "time": "2026-12-31T21:03:12.24972748+08:00",
+          "delay": 205
+        },
+        {
+          "time": "2026-12-31T21:05:12.218723931+08:00",
+          "delay": 219
+        },
+        {
+          "time": "2026-12-31T21:07:12.220336197+08:00",
+          "delay": 205
+        },
+        {
+          "time": "2026-12-31T21:09:12.220453407+08:00",
+          "delay": 214
+        }
+      ],
+      "id": "00000000-0000-4000-8000-000000000014",
+      "interface": "",
+      "mptcp": false,
+      "name": "Node-A",
+      "provider-name": "",
+      "routing-mark": 0,
+      "smux": false,
+      "tfo": false,
+      "type": "Hysteria2",
+      "udp": true,
+      "uot": false,
+      "xudp": false
+    },
+    "PASS": {
+      "alive": true,
+      "dialer-proxy": "",
+      "extra": {},
+      "history": [],
+      "id": "00000000-0000-4000-8000-000000000015",
+      "interface": "",
+      "mptcp": false,
+      "name": "PASS",
+      "provider-name": "",
+      "routing-mark": 0,
+      "smux": false,
+      "tfo": false,
+      "type": "Pass",
+      "udp": true,
+      "uot": false,
+      "xudp": false
+    },
+    "PASS-RULE": {
+      "alive": true,
+      "dialer-proxy": "",
+      "extra": {},
+      "history": [],
+      "id": "00000000-0000-4000-8000-000000000015",
+      "interface": "",
+      "mptcp": false,
+      "name": "PASS-RULE",
+      "provider-name": "",
+      "routing-mark": 0,
+      "smux": false,
+      "tfo": false,
+      "type": "PassRule",
+      "udp": true,
+      "uot": false,
+      "xudp": false
+    },
+    "Group-B": {
+      "alive": true,
+      "all": [
+        "Exit-A"
+      ],
+      "dialer-proxy": "",
+      "emptyFallback": "COMPATIBLE",
+      "extra": {},
+      "hidden": false,
+      "history": [],
+      "icon": "",
+      "interface": "",
+      "mptcp": false,
+      "name": "Group-B",
+      "now": "Exit-A",
+      "provider-name": "",
+      "routing-mark": 0,
+      "smux": false,
+      "testUrl": "",
+      "tfo": false,
+      "type": "Selector",
+      "udp": true,
+      "uot": false,
+      "xudp": false
+    },
+    "REJECT": {
+      "alive": true,
+      "dialer-proxy": "",
+      "extra": {},
+      "history": [],
+      "id": "00000000-0000-4000-8000-000000000016",
+      "interface": "",
+      "mptcp": false,
+      "name": "REJECT",
+      "provider-name": "",
+      "routing-mark": 0,
+      "smux": false,
+      "tfo": false,
+      "type": "Reject",
+      "udp": true,
+      "uot": false,
+      "xudp": false
+    },
+    "REJECT-DROP": {
+      "alive": true,
+      "dialer-proxy": "",
+      "extra": {},
+      "history": [],
+      "id": "00000000-0000-4000-8000-000000000017",
+      "interface": "",
+      "mptcp": false,
+      "name": "REJECT-DROP",
+      "provider-name": "",
+      "routing-mark": 0,
+      "smux": false,
+      "tfo": false,
+      "type": "RejectDrop",
+      "udp": true,
+      "uot": false,
+      "xudp": false
+    }
+  }
+}

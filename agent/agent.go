@@ -249,6 +249,8 @@ type Agent struct {
 	wireless agentWirelessState
 	mihomo   agentMihomoState
 	ops      agentOpsLocks
+
+	routerStatus routerStatusCache
 }
 
 type prevPortState struct {

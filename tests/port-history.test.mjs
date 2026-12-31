@@ -47,7 +47,14 @@ test("port traffic refreshes the current bucket, pauses offscreen and discards l
     await act(async () => fn());
   };
   const reads = [];
+  let routerReads = 0;
   t.mock.method(globalThis, "fetch", async (url, init) => {
+    if (url === "/api/v1/router/status") {
+      routerReads++;
+      return routerReads === 1
+        ? Response.json({ wifi: [], dhcp: { leaseTime: "12h" } })
+        : new Response(null, { status: 503 });
+    }
     if (url !== "/api/v1/ports/history") return Response.json({ ok: true, items: [], radios: [] });
     return new Promise((resolve) => reads.push({ signal: init.signal, resolve }));
   });
@@ -90,6 +97,13 @@ test("port traffic refreshes the current bucket, pauses offscreen and discards l
   await render(true);
   await reply(20);
   assert.equal(line(), latest);
+  const portReads = reads.length;
   await render(true, "radio");
+  assert.equal(routerReads, 1);
+  await tick();
+  assert.equal(routerReads, 2);
+  assert.equal(reads.length, portReads);
+  assert.match(document.body.textContent, /12h/);
+  await render(false, "radio");
   assert.equal(timers.size, 0);
 });

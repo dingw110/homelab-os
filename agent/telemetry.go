@@ -6,6 +6,7 @@ import (
 	"homelab-agent/internal/guardian"
 	hw "homelab-agent/internal/hardware"
 	"net/http"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -170,11 +171,16 @@ func (a *Agent) publishTelemetryLocked() {
 	var apps *activeAppsSummary
 	if a.sub.traffic != nil {
 		mihomo = (opsBridge{a}).readMihomoCached()
+		a.clients.mu.Lock()
+		mihomo.Flows = attachFlowMACs(mihomo.Flows, a.clients.ipToMac)
+		counts := clientConnCounts(ct.PerIP, func(ip string) string { return a.clients.ipToMac[ip] })
+		a.clients.mu.Unlock()
+		mihomo.Core = proxyCoreName(mihomo.Online)
 		summary := a.sub.traffic.LatestSummary()
 		apps = summary.ActiveApps
 		for i := range clients {
 			c := &clients[i]
-			c.Conns = ct.PerIP[c.IP]
+			c.Conns = counts(c)
 			c.RxMbps = max(summary.ClientRxMbps[c.MAC], summary.ClientRxMbps[c.IP], c.RxMbps)
 			c.TxMbps = max(summary.ClientTxMbps[c.MAC], summary.ClientTxMbps[c.IP], c.TxMbps)
 		}
@@ -666,4 +672,25 @@ func describeContainers(site *config.SiteConfig, list []DockerTelemetry) []Docke
 		out[i] = c
 	}
 	return out
+}
+
+func attachFlowMACs(flows []MihomoFlow, byIP map[string]string) []MihomoFlow {
+	// Copy before enrichment because the cached slice has concurrent readers.
+	out := append([]MihomoFlow(nil), flows...)
+	for i := range out {
+		out[i].SourceMAC = byIP[canonicalIPString(out[i].SourceIP)]
+	}
+	return out
+}
+
+func proxyCoreName(online bool) string {
+	if online {
+		return "OpenClash (mihomo)"
+	}
+	for _, path := range []string{"/etc/init.d/openclash", "/etc/config/openclash"} {
+		if _, err := os.Stat(path); err == nil {
+			return "OpenClash (mihomo)"
+		}
+	}
+	return "mihomo"
 }

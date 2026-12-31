@@ -182,6 +182,7 @@ func buildLiveConnSummary(payload ConnectionSnapshot, directFlows []DirectFlowEn
 		ConnsByIP:         make(map[string]int, 32),
 		SampledAt:         now,
 		MihomoConnections: len(payload.Connections),
+		ProcessBytes:      payload.DownloadTotal + payload.UploadTotal,
 	}
 	if payload.Memory > 0 {
 		summary.MemoryMB = sysx.Round1(float64(payload.Memory) / (1024 * 1024))
@@ -221,7 +222,8 @@ func buildLiveConnSummary(payload ConnectionSnapshot, directFlows []DirectFlowEn
 			startStr = startStr[11:19]
 		}
 		flows.add(model.MihomoFlow{
-			ID: conn.ID, Source: "mihomo", Controllable: true,
+			TotalBytes: conn.Download + conn.Upload,
+			Chain:      displayChain(conn.Chains), ID: conn.ID, Source: "mihomo", Controllable: true,
 			Time: startStr, SourceIP: conn.Metadata.SourceIP, Host: host,
 			Port: int(conn.Metadata.DestinationPort), Network: strings.ToUpper(conn.Metadata.Network),
 			Rule: conn.Rule, RulePayload: conn.Payload, Egress: egress, IsProxy: isProxy,
@@ -242,7 +244,7 @@ func buildLiveConnSummary(payload ConnectionSnapshot, directFlows []DirectFlowEn
 			summary.ConnsByIP[df.SourceIP]++
 		}
 		flows.add(model.MihomoFlow{
-			ID: "gw:" + df.Key, Time: df.FirstSeen.In(cstZone).Format("15:04:05"), Source: "gateway",
+			TotalBytes: df.TotalDown + df.TotalUp, ID: "gw:" + df.Key, Time: df.FirstSeen.In(cstZone).Format("15:04:05"), Source: "gateway",
 			SourceIP: df.SourceIP, Host: df.Host, Port: df.DestinationPort, Network: df.Network,
 			Rule: "GatewayDirect", RulePayload: "内核直连", Egress: "DIRECT", IsProxy: false,
 			DownloadMB: sysx.Round2(float64(df.TotalDown) / (1024 * 1024)),
@@ -337,11 +339,7 @@ func (tc *Collector) recordMihomoConnsLocked(payload ConnectionSnapshot, baselin
 		egress, chainLabel := "DIRECT", "DIRECT"
 		if len(conn.Chains) > 0 {
 			egress = conn.Chains[0]
-			rev := make([]string, len(conn.Chains))
-			for i := range conn.Chains {
-				rev[i] = conn.Chains[len(conn.Chains)-1-i]
-			}
-			chainLabel = strings.Join(rev, " → ")
+			chainLabel = displayChain(conn.Chains)
 		}
 		isProxy := egress != "" && egress != "DIRECT" && egress != "REJECT" && egress != "REJECT-DROP"
 		host := strings.TrimSpace(conn.Metadata.Host)
@@ -442,4 +440,15 @@ func accountMihomoRouteTotals(bk *TrafficMinuteBucket, tick *trafficTickState, c
 		tick.unassignedDown += dDown
 		tick.unassignedUp += dUp
 	}
+}
+
+func displayChain(chain []string) string {
+	if len(chain) == 0 {
+		return ""
+	}
+	rev := make([]string, len(chain))
+	for i, s := range chain {
+		rev[len(chain)-1-i] = s
+	}
+	return strings.Join(rev, " → ")
 }

@@ -18,6 +18,7 @@ import (
 type devicesRoutes struct{ a *Agent }
 
 func (h devicesRoutes) register(mux *http.ServeMux) {
+	mux.HandleFunc("/api/v1/router/status", h.a.handleRouterStatus)
 	a := h.a
 	mux.HandleFunc("/api/v1/clients/alias", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {

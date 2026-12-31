@@ -101,3 +101,8 @@ export function trafficByRegion(
   const peak = rows.reduce((max, r) => Math.max(max, r.direct, r.proxy), 0);
   return { rows, peak, unknown };
 }
+
+export function unknownSharePercent(known: number, unknown: number) {
+  const total = known + unknown;
+  return total > 0 ? Math.round(unknown * 1000 / total) / 10 : null;
+}

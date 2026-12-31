@@ -468,7 +468,7 @@ export function ClientDetailView({
           <div className="flex flex-col gap-3 lg:gap-4">
             <ClientPathStrip client={client} snap={snap} compact={compact} />
 
-            <section
+            {activeSeries?.hasData !== false && (downSeries.some(Number.isFinite) || upSeries.some(Number.isFinite)) && <section
               aria-busy={seriesWindow !== tpWindow}
               className="u5-swap u5-m-card p-4 md:border md:border-[var(--u5-hairline)] md:shadow-none"
             >
@@ -493,7 +493,7 @@ export function ClientDetailView({
                 stretch={hasPersisted}
                 timeLabels={pts.map((p) => p.label)}
               />
-            </section>
+            </section>}
 
             <ClientAppsAndLogsSection
               tpWindow={auditWindow}

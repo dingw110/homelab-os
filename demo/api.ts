@@ -404,6 +404,20 @@ function demoTokensSnapshot(): Record<string, unknown> {
 }
 
 const GET: Record<string, Handler> = {
+  // Synthetic router data, using documentation addresses.
+  "router/status": () => ({
+    modem: {
+      carriers: [{ technology: "LTE", signal: { BAND: "3", RSRP: "-92" } },
+        { technology: "NR5G-NSA", signal: { BAND: "78", "SS-RSRP": "-87", SINR: "18" } }],
+      bands: { LTE: ["3"], NR: ["78"] }, prefer: ["4G", "5G"], running: true, rx: 12500000, tx: 340000, failed: [],
+    },
+    wifi: [{ radio: "radio0", iface: "phy0-ap0", enabled: true }],
+    dhcp: {
+      enabled: true, start: "100", limit: "100", leaseTime: "12h",
+      active: [{ name: "Demo laptop", mac: "02:00:00:00:00:01", ip: "192.0.2.101" }],
+      static: [{ name: "Demo printer", mac: "02:00:00:00:00:02", ip: "192.0.2.10" }],
+    },
+  }),
   "auth/status": () => ({ ok: true, authEnabled: true, authenticated: true, label: OPERATOR.name, method: "whitelist" }),
   telemetry: ({ q }) => telemetry(q),
   "analytics/traffic": ({ q }) => analytics.traffic(q),
@@ -437,6 +451,7 @@ const GET: Record<string, Handler> = {
   "floorplan/pins": floorplan.pinState,
   "floorplan/presence": floorplan.presence,
   "autopilot/status": autopilot,
+  "mihomo/rules": () => ({ rules: [{ type: "DomainSuffix", payload: "home.example", proxy: "DIRECT" }] }),
   "nikki/rules": () => ({ ok: true, version: "demo", rules: ["DOMAIN-SUFFIX,home.example,DIRECT", "IP-CIDR,10.0.0.0/24,DIRECT,no-resolve"] }),
   "bluetooth/devices": tools.bluetooth,
   "gateway/wan-events": tools.wanEvents,

@@ -284,6 +284,12 @@ export interface LiveTelemetryPayload {
     mode?: string;
     memoryMb?: number;
     connections?: number;
+    core?: string;
+    tunStack?: string;
+    mihomoConnections?: number;
+    processBytes?: number;
+    proxyBytes?: number;
+    directBytes?: number;
     proxyTrafficGb?: number;
     directTrafficGb?: number;
     proxyRateMbps?: number;
@@ -313,6 +319,10 @@ export interface LiveTelemetryPayload {
       rulePayload: string;
       egress: string;
       isProxy: boolean;
+      sourceMac?: string;
+      chain?: string;
+      dest?: string;
+      totalBytes?: number;
       downloadMb: number;
       uploadMb: number;
     }>;
@@ -327,7 +337,10 @@ export interface LiveTelemetryPayload {
     }>;
     ruleProviders?: Array<{
       name: string;
-      behavior: string;
+      vehicleType?: string;
+      sourceHost?: string;
+      format?: string;
+      behavior?: string;
       ruleCount: number;
       updatedAt: string;
     }>;
@@ -486,9 +499,8 @@ export function createLiveBaseSnapshot(): NetworkSnapshot {
       proxyRates: [],
       path: [],
       online: false,
-      version: tr("未启动 (Nikki 已停止)"),
+      version: tr("离线"),
       mode: "direct",
-      tunStack: "tproxy / fw4",
       memoryMb: undefined,
       activeConnections: undefined,
       proxyTrafficGb: undefined,

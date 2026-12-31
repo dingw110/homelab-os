@@ -225,6 +225,10 @@ type MihomoFlow struct {
 	IsProxy      bool    `json:"isProxy"`
 	DownloadMB   float64 `json:"downloadMb"`
 	UploadMB     float64 `json:"uploadMb"`
+
+	SourceMAC  string `json:"sourceMac,omitempty"`
+	Chain      string `json:"chain,omitempty"`
+	TotalBytes uint64 `json:"totalBytes"`
 }
 
 type MihomoDomainStat struct {
@@ -242,6 +246,10 @@ type MihomoRuleProvider struct {
 	Behavior  string `json:"behavior"`
 	RuleCount int    `json:"ruleCount"`
 	UpdatedAt string `json:"updatedAt"`
+
+	VehicleType string `json:"vehicleType,omitempty"`
+	Format      string `json:"format,omitempty"`
+	SourceHost  string `json:"sourceHost,omitempty"`
 }
 
 type MihomoTelemetry struct {
@@ -263,6 +271,12 @@ type MihomoTelemetry struct {
 	Flows            []MihomoFlow               `json:"flows,omitempty"`
 	DomainStats      []MihomoDomainStat         `json:"domainStats,omitempty"`
 	RuleProviders    []MihomoRuleProvider       `json:"ruleProviders,omitempty"`
+
+	Core              string  `json:"core,omitempty"`
+	MihomoConnections int     `json:"mihomoConnections"`
+	ProcessBytes      uint64  `json:"processBytes"`
+	ProxyBytes        float64 `json:"proxyBytes"`
+	DirectBytes       float64 `json:"directBytes"`
 }
 
 type TailscaleTelemetry struct {

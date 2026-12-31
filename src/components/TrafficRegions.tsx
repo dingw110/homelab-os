@@ -5,7 +5,7 @@ import {
 } from "./v5/KubaiIcons";
 import { memo, useState, type ReactNode } from "react";
 import { world } from "../data/trafficMap";
-import { fmtBytes, fmtCount, routeCount, trafficByRegion } from "../engine/regionTraffic";
+import { fmtBytes, fmtCount, routeCount, unknownSharePercent, trafficByRegion } from "../engine/regionTraffic";
 import type { LiveTrafficAnalyticsResponse } from "../engine/liveAdapter";
 
 type Region = ReturnType<typeof trafficByRegion>["rows"][number];
@@ -83,8 +83,7 @@ export const TrafficRegions = memo(function TrafficRegions({
   const canExpand = expandable && rows.length > pageSize;
 
   const knownTotal = rows.reduce((sum, r) => sum + r.total, 0);
-  const grandTotal = knownTotal + unknown;
-  const unknownPct = grandTotal > 0 && unknown > 0 ? Math.round((unknown / grandTotal) * 1000) / 10 : 0;
+  const unknownPct = unknownSharePercent(knownTotal, unknown) ?? 0;
 
   const controlled = onSelectCode !== undefined;
   const activeSelection = controlled ? (activeCode ?? "") : highlight;

@@ -38,9 +38,8 @@ export function defaultExpanded(group: ProxyGroup) {
   return groupKey(group.name) === "proxy" || isExpandedGroup(group.name);
 }
 
-export function isInternalOrAutoGroup(group: ProxyGroup): boolean {
-  if (group.mode !== "select") return true;
-  if (group.options.length <= 1) return true;
+// Fixed and automatic groups stay visible so viewers can inspect their current route.
+export function isHiddenPolicyGroup(group: ProxyGroup): boolean {
   const clean = group.name.trim();
   if (/Speedtest/i.test(clean)) return true;
   return isHiddenGroup(clean);

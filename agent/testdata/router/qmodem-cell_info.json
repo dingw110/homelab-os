@@ -1,0 +1,177 @@
+{
+  "modem_info": [
+    {
+      "key": "network_mode",
+      "value": "NR5G-SA Mode with 2 CA",
+      "full_name": "Network Mode",
+      "type": "plain_text",
+      "class": "Cell Information",
+      "class_origin": "Cell Information"
+    },
+    {
+      "key": "Duplex Mode",
+      "value": "TDD",
+      "full_name": "Duplex Mode",
+      "type": "plain_text",
+      "class": "Cell Information",
+      "class_origin": "Cell Information"
+    },
+    {
+      "key": "MCC",
+      "value": "001",
+      "full_name": "Mobile Country Code",
+      "type": "plain_text",
+      "class": "Cell Information",
+      "class_origin": "Cell Information"
+    },
+    {
+      "key": "MNC",
+      "value": "01",
+      "full_name": "Mobile Network Code",
+      "type": "plain_text",
+      "class": "Cell Information",
+      "class_origin": "Cell Information"
+    },
+    {
+      "key": "TAC",
+      "value": "000001",
+      "full_name": "Tracking Area Code",
+      "type": "plain_text",
+      "class": "Cell Information",
+      "class_origin": "Cell Information"
+    },
+    {
+      "key": "Cell ID",
+      "value": "100000001",
+      "full_name": "Cell ID",
+      "type": "plain_text",
+      "class": "Cell Information",
+      "class_origin": "Cell Information"
+    },
+    {
+      "key": "Physical Cell ID",
+      "value": "101 / 102",
+      "full_name": "Physical Cell ID",
+      "type": "plain_text",
+      "class": "Cell Information",
+      "class_origin": "Cell Information"
+    },
+    {
+      "key": "ARFCN",
+      "value": "99999991 / 99999992",
+      "full_name": "Absolute Radio-Frequency Channel Number",
+      "type": "plain_text",
+      "class": "Cell Information",
+      "class_origin": "Cell Information"
+    },
+    {
+      "key": "Band",
+      "value": "41 / 28",
+      "full_name": "Band",
+      "type": "plain_text",
+      "class": "Cell Information",
+      "class_origin": "Cell Information"
+    },
+    {
+      "key": "UL Bandwidth",
+      "value": "100",
+      "full_name": "UL Bandwidth",
+      "type": "plain_text",
+      "class": "Cell Information",
+      "class_origin": "Cell Information"
+    },
+    {
+      "key": "DL Bandwidth",
+      "value": "100 / 30",
+      "full_name": "DL Bandwidth",
+      "type": "plain_text",
+      "class": "Cell Information",
+      "class_origin": "Cell Information"
+    },
+    {
+      "key": "RSRP",
+      "value": "-87",
+      "min_value": "-140",
+      "max_value": "-44",
+      "full_name": "Reference Signal Received Power",
+      "unit": "dBm",
+      "type": "progress_bar",
+      "class": "Cell Information",
+      "class_origin": "Cell Information"
+    },
+    {
+      "key": "RSRQ",
+      "value": "-11",
+      "min_value": "-19.5",
+      "max_value": "-3",
+      "full_name": "Reference Signal Received Quality",
+      "unit": "dB",
+      "type": "progress_bar",
+      "class": "Cell Information",
+      "class_origin": "Cell Information"
+    },
+    {
+      "key": "SINR",
+      "value": "8",
+      "min_value": "0",
+      "max_value": "30",
+      "full_name": "Signal to Interference plus Noise Ratio",
+      "unit": "dB",
+      "type": "progress_bar",
+      "class": "Cell Information",
+      "class_origin": "Cell Information"
+    },
+    {
+      "key": "SCS",
+      "value": "30",
+      "full_name": "SCS",
+      "type": "plain_text",
+      "class": "Cell Information",
+      "class_origin": "Cell Information"
+    },
+    {
+      "key": "Srxlev",
+      "value": "-",
+      "full_name": "Serving Cell Receive Level",
+      "type": "plain_text",
+      "class": "Cell Information",
+      "class_origin": "Cell Information"
+    },
+    {
+      "key": "Physical Cell ID (CA)",
+      "value": "101",
+      "full_name": "Physical Cell ID (CA)",
+      "type": "plain_text",
+      "class": "Cell Information",
+      "class_origin": "Cell Information",
+      "extra_info": "CA-NR"
+    },
+    {
+      "key": "ARFCN (CA)",
+      "value": "99999992",
+      "full_name": "ARFCN (CA)",
+      "type": "plain_text",
+      "class": "Cell Information",
+      "class_origin": "Cell Information",
+      "extra_info": "CA-NR"
+    },
+    {
+      "key": "Band (CA)",
+      "value": "28",
+      "full_name": "Band (CA)",
+      "type": "plain_text",
+      "class": "Cell Information",
+      "class_origin": "Cell Information",
+      "extra_info": "CA-NR"
+    },
+    {
+      "key": "DL Bandwidth (CA)",
+      "value": "30",
+      "full_name": "DL Bandwidth (CA)",
+      "type": "plain_text",
+      "class": "Cell Information",
+      "class_origin": "Cell Information",
+      "extra_info": "CA-NR"
+    }
+  ]
+}

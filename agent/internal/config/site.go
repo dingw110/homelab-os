@@ -89,6 +89,7 @@ type SiteConfig struct {
 	GatewayIP        string                 `json:"gatewayIp,omitempty"`
 	LANSubnet        string                 `json:"lanSubnet,omitempty"`
 	ModemIP          string                 `json:"modemIp,omitempty"`
+	Modem            *ModemConfig           `json:"modem,omitempty"`
 	RescuePort       int                    `json:"rescuePort,omitempty"`
 	AllowedHosts     []string               `json:"allowedHosts,omitempty"`
 	SpeedHosts       []string               `json:"speedHosts,omitempty"`
@@ -227,6 +228,12 @@ var interfaceName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,14}$`)
 func ValidInterfaceName(name string) bool { return interfaceName.MatchString(name) }
 
 func (s *SiteConfig) normalize() {
+	if s.Modem != nil {
+		if field := s.Modem.InvalidField(); field != "" {
+			log.Printf("invalid %s", field)
+			s.Modem = nil
+		}
+	}
 	s.WANInterface = strings.TrimSpace(s.WANInterface)
 	s.WAN6Interface = strings.TrimSpace(s.WAN6Interface)
 	s.WANInterface = s.WANName()

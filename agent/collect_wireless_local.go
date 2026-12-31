@@ -14,6 +14,7 @@ import (
 const localAPNode = "local-ap"
 
 var (
+	iwEscape     = regexp.MustCompile(`\\x[[:xdigit:]]{2}`)
 	localNoise   = regexp.MustCompile(`(?:/|noise:)\s*(-[0-9]+)\s*dBm`)
 	localSNR     = regexp.MustCompile(`(?i)snr[: ]+([0-9]+)`)
 	localRate    = regexp.MustCompile(`(?i)^(?:rx|tx)(?: bitrate)?:\s*([0-9.]+)\s*M(?:Bit/s|bps)`)
@@ -60,7 +61,10 @@ func parseLocalRadios(raw string, iw bool) []RadioTelemetry {
 		case s == "type AP":
 			ap = true
 		case strings.HasPrefix(s, "ssid "):
-			r.SSID = strings.TrimPrefix(s, "ssid ")
+			r.SSID = iwEscape.ReplaceAllStringFunc(strings.TrimPrefix(s, "ssid "), func(escape string) string {
+				n, _ := strconv.ParseUint(escape[2:], 16, 8)
+				return string([]byte{byte(n)})
+			})
 		case strings.HasPrefix(s, "txpower "):
 			if power, err := strconv.ParseFloat(strings.Fields(s)[1], 64); err == nil {
 				r.TxPowerDbm = int(power)
@@ -130,12 +134,20 @@ func parseLocalStations(raw string, r RadioTelemetry) map[string]apClientInfo {
 }
 
 type localCommand func(string, ...string) ([]byte, error)
+type stationDeparture struct {
+	at      time.Time
+	station apClientInfo
+	lease   leaseStamp
+}
+
 type localWiFiCache struct {
-	radios     []RadioTelemetry
-	discovered time.Time
-	iw         bool
-	lastOK     map[string]time.Time
-	clients    map[string]apClientInfo
+	departed        map[string]stationDeparture
+	leases          map[string]leaseStamp
+	radios          []RadioTelemetry
+	discovered      time.Time
+	iw              bool
+	stateObservedAt map[string]time.Time
+	clients         map[string]apClientInfo
 }
 type localPoll struct {
 	radios    []RadioTelemetry
@@ -190,7 +202,7 @@ func (cache *localWiFiCache) read(now time.Time, run localCommand) localPoll {
 		}
 	}
 	p.ok = discovered && len(cache.radios) == 0
-	nextOK := make(map[string]time.Time)
+	observedAt := make(map[string]time.Time)
 	for _, r := range cache.radios {
 		var out []byte
 		var err error
@@ -203,26 +215,50 @@ func (cache *localWiFiCache) read(now time.Time, run localCommand) localPoll {
 		if err != nil {
 			continue
 		}
-		nextOK[r.Iface] = now
 		p.ok = true
 		stations := parseLocalStations(string(out), r)
 		r.ClientsCount = len(stations)
 		p.radios = append(p.radios, r)
 		for mac, c := range stations {
+			delete(cache.departed, mac)
 			p.clients[mac] = c
+			observedAt[mac] = now
 		}
 	}
 	for mac, c := range cache.clients {
-		healthy, exists := p.stationOK[c.Ifname]
-		last := cache.lastOK[c.Ifname]
-		if healthy || (!exists && discovered) || now.Sub(last) > apFresh {
+		if _, seen := p.clients[mac]; seen {
 			continue
 		}
-		if _, moved := p.clients[mac]; !moved {
+		last := cache.stateObservedAt[mac]
+		healthy, exists := p.stationOK[c.Ifname]
+		// Start grace once on confirmed departure. Failed polls retain the last state.
+		if c.Online && (healthy || (!exists && discovered)) {
+			c.Online = false
+			last = now
+			if cache.departed == nil {
+				cache.departed = make(map[string]stationDeparture)
+			}
+			cache.departed[mac] = stationDeparture{now, c, cache.leases[mac]}
+		}
+		if now.Sub(last) <= apFresh {
 			p.clients[mac] = c
-			nextOK[c.Ifname] = last
+			observedAt[mac] = last
 		}
 	}
-	cache.lastOK, cache.clients = nextOK, p.clients
+	for mac, d := range cache.departed {
+		if now.Sub(d.at) >= 24*time.Hour {
+			delete(cache.departed, mac)
+		}
+	}
+	for len(cache.departed) > 256 {
+		var oldest string
+		for mac, d := range cache.departed {
+			if oldest == "" || d.at.Before(cache.departed[oldest].at) {
+				oldest = mac
+			}
+		}
+		delete(cache.departed, oldest)
+	}
+	cache.stateObservedAt, cache.clients = observedAt, p.clients
 	return p
 }

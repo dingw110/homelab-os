@@ -1,3 +1,4 @@
+import { MainRules } from "./MainRules";
 import { tr } from "../../i18n/index.ts";
 import { useEffect, useMemo, useState } from "react";
 import { useDeferPageUpdate } from "../../engine/pageUpdate.ts";
@@ -15,7 +16,7 @@ import {
   fetchLiveTrafficAnalytics,
   type LiveTrafficAnalyticsResponse,
 } from "../../engine/liveAdapter";
-import { defaultExpanded, isInternalOrAutoGroup, selectionPath } from "../../engine/monitor";
+import { defaultExpanded, isHiddenPolicyGroup, selectionPath } from "../../engine/monitor";
 import { fmtBytes, fmtCount } from "../../lib/format";
 import { AutopilotCard } from "../../components/AutopilotCard";
 import { CapsuleSeg, MobileGlassHeader, OutlineSeg, SafeModePicker } from "../../components/v5/UniFiPrimitives";
@@ -178,6 +179,7 @@ function PolicyRulesView({ snap, compact }: { snap: NetworkSnapshot; compact: bo
   const mihomoEvents = snap.systemEvents.filter((e) => e.source === "mihomo").slice(0, 6);
   return (
     <div className="flex min-w-0 flex-col gap-6">
+      <MainRules />
       {compact ? (
         <ul className="u5-m-card divide-y divide-[var(--u5-hairline)] px-3">
           {snap.ruleProviders.map((rp) => (
@@ -188,7 +190,7 @@ function PolicyRulesView({ snap, compact }: { snap: NetworkSnapshot; compact: bo
               </div>
               <div className="mt-1 flex flex-wrap justify-between gap-x-2 text-[var(--u5-ink-2)]">
                 <span>
-                  {rp.target || "—"} / {rp.behavior}
+                  {rp.sourceLabel || "—"} / {rp.behavior ?? "—"}
                 </span>
                 <span className="u5-mono">{rp.updatedAt || "—"}</span>
               </div>
@@ -202,7 +204,7 @@ function PolicyRulesView({ snap, compact }: { snap: NetworkSnapshot; compact: bo
               <tr>
                 <th>{tr("规则集名称")}</th>
                 <th>{tr("匹配类型")}</th>
-                <th>{tr("默认指向")}</th>
+                <th>{tr("来源")}</th>
                 <th className="text-right">{tr("规则条数")}</th>
                 <th className="text-right">{tr("最近更新")}</th>
               </tr>
@@ -211,8 +213,8 @@ function PolicyRulesView({ snap, compact }: { snap: NetworkSnapshot; compact: bo
               {snap.ruleProviders.map((rp) => (
                 <tr key={rp.id}>
                   <td className="u5-mono font-medium text-[var(--u5-ink)]">{rp.name}</td>
-                  <td className="u5-mono text-[length:var(--u5-fs-sm)] uppercase text-[var(--u5-ink-2)]">{rp.behavior || "-"}</td>
-                  <td className="text-[length:var(--u5-fs-sm)] font-medium text-[var(--u5-blue)]">{rp.target || "-"}</td>
+                  <td className="u5-mono text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-2)]">{rp.behavior ?? "—"}</td>
+                  <td className="text-[length:var(--u5-fs-sm)] font-medium text-[var(--u5-blue)]">{rp.sourceLabel || "—"}</td>
                   <td className="u5-mono text-right font-medium text-[var(--u5-ink)]">
                     {tr("{0} 条", rp.ruleCount.toLocaleString())}
                   </td>
@@ -276,7 +278,6 @@ function normalizeMatchKey(val: string | undefined): string {
 function PolicyGroupTelemetryCard({
   group,
   activeLeaf,
-  ruleProviders,
   flows,
   analytics24h,
   analyticsLoading,
@@ -285,7 +286,6 @@ function PolicyGroupTelemetryCard({
 }: {
   group: ProxyGroup;
   activeLeaf: string;
-  ruleProviders: NetworkSnapshot["ruleProviders"];
   flows: NetworkSnapshot["flows"];
   analytics24h: LiveTrafficAnalyticsResponse | null;
   analyticsLoading: boolean;
@@ -307,9 +307,6 @@ function PolicyGroupTelemetryCard({
       (cleanKey.length >= 2 && (cleaned.includes(cleanKey) || cleanKey.includes(cleaned)))
     );
   };
-
-  const matchedProviders = ruleProviders.filter((rp) => matchesGroupTarget(rp.target));
-  const providerRuleSum = matchedProviders.reduce((sum, rp) => sum + (rp.ruleCount || 0), 0);
 
   const matchesEgressOrRule = (egress: string | undefined, rule: string | undefined) => {
     if (matchesGroupTarget(egress) || matchesGroupTarget(rule)) return true;
@@ -396,16 +393,9 @@ function PolicyGroupTelemetryCard({
         </div>
 
         <div className="rounded-[var(--u5-r-sm)] bg-[var(--u5-subtle)]/75 px-3.5 py-2.5">
-          <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("直接绑定规则集")}</div>
+          <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("分流规则集")}</div>
           <div className="u5-mono mt-1 text-[length:var(--u5-fs-md)] font-semibold text-[var(--u5-ink)]">
-            {tr("{0} 个", matchedProviders.length)}
-          </div>
-          <div className="u5-mono mt-0.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-            {providerRuleSum > 0
-              ? tr("共 {0} 条规则", providerRuleSum.toLocaleString())
-              : matchedRuleSetCount > 0
-                ? tr("相关命中 {0} 个规则集", matchedRuleSetCount)
-                : "—"}
+            {matchedRuleSetCount > 0 ? tr("相关命中 {0} 个规则集", matchedRuleSetCount) : "—"}
           </div>
         </div>
       </div>
@@ -465,41 +455,7 @@ function PolicyGroupTelemetryCard({
         </div>
       )}
 
-      {matchedProviders.length > 0 && (
-        <div className={matchedTopRules.length > 0 ? "border-t border-[var(--u5-hairline)] pt-3" : ""}>
-          <div className="mb-1.5 text-[length:var(--u5-fs-xs)] font-medium text-[var(--u5-ink-3)]">{tr("关联规则集明细")}</div>
-          <div className="overflow-x-auto">
-            <table className="u5-table w-full">
-              <thead>
-                <tr>
-                  <th>{tr("规则集名称")}</th>
-                  <th>{tr("匹配类型")}</th>
-                  <th className="text-right">{tr("规则条数")}</th>
-                  <th className="text-right">{tr("最近更新")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {matchedProviders.map((rp) => (
-                  <tr key={rp.id}>
-                    <td className="u5-mono font-medium text-[var(--u5-ink)]">{rp.name}</td>
-                    <td className="u5-mono text-[length:var(--u5-fs-sm)] uppercase text-[var(--u5-ink-2)]">
-                      {rp.behavior || "-"}
-                    </td>
-                    <td className="u5-mono text-right font-medium text-[var(--u5-ink)]">
-                      {tr("{0} 条", rp.ruleCount.toLocaleString())}
-                    </td>
-                    <td className="u5-mono text-right text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">
-                      {rp.updatedAt || "-"}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {matchedTopRules.length === 0 && matchedProviders.length === 0 && (
+      {matchedTopRules.length === 0 && (
         <div className="rounded-[var(--u5-r-sm)] bg-[var(--u5-subtle)]/50 px-4 py-4 text-center text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">
           {analyticsLoading
             ? tr("正在加载该策略组近 24 小时命中数据…")
@@ -548,7 +504,7 @@ function PolicyDesktopView({
           value={policySubView}
           onChange={setPolicySubView}
           options={[
-            { id: "groups", label: tr("策略组##页签") },
+            { id: "groups", label: snap.proxyReadOnly ? tr("{0}（只读）", tr("策略组##页签")) : tr("策略组##页签") },
             { id: "regions", label: tr("地区池##页签") },
             { id: "rules", label: tr("规则集##页签") },
           ]}
@@ -682,7 +638,9 @@ function PolicyDesktopView({
                   : tr("规则集合与故障记录 ({0})", snap.ruleProviders.length)}
               </span>
               <span className="u5-mono text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">
-                {tr("{0} / {1} / 共 {2} 条分流规则", snap.mihomo.version, snap.mihomo.tunStack, totalRules.toLocaleString())}
+                {snap.mihomo.tunStack
+                  ? tr("{0} / {1} / 共 {2} 条分流规则", snap.mihomo.version, snap.mihomo.tunStack, totalRules.toLocaleString())
+                  : `${snap.mihomo.version} / ${tr("{0} 条分流规则", totalRules.toLocaleString())}`}
               </span>
             </div>
           )}
@@ -736,7 +694,6 @@ function PolicyDesktopView({
             <PolicyGroupTelemetryCard
               group={activePolicyGroup}
               activeLeaf={activeLeaf}
-              ruleProviders={snap.ruleProviders}
               flows={snap.flows}
               analytics24h={analytics24h}
               analyticsLoading={analyticsLoading}
@@ -869,7 +826,7 @@ function PolicyMobileView({
       <div className="flex items-center justify-between gap-2 border-b border-[var(--u5-hairline)]" role="tablist" aria-label={tr("策略子视图")}>
         {(
           [
-            { id: "groups", label: tr("策略组 {0}", primaryPolicyGroups.length) },
+            { id: "groups", label: snap.proxyReadOnly ? tr("{0}（只读）", tr("策略组 {0}", primaryPolicyGroups.length)) : tr("策略组 {0}", primaryPolicyGroups.length) },
             { id: "regions", label: tr("地区池 {0}", regionPoolsList.length) },
             { id: "rules", label: tr("规则集 {0}", snap.ruleProviders.length) },
           ] as const
@@ -1051,11 +1008,11 @@ export function ProxyPolicyTab({
     [snap.proxyGroups],
   );
   const primaryPolicyGroups = useMemo(
-    () => snap.proxyGroups.filter((g) => !isInternalOrAutoGroup(g)),
+    () => snap.proxyGroups.filter((g) => !isHiddenPolicyGroup(g)),
     [snap.proxyGroups],
   );
   const internalPolicyGroups = useMemo(
-    () => snap.proxyGroups.filter(isInternalOrAutoGroup),
+    () => snap.proxyGroups.filter(isHiddenPolicyGroup),
     [snap.proxyGroups],
   );
   const filteredPolicyGroups = useMemo(() => {

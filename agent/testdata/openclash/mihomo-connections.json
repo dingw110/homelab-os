@@ -1,0 +1,421 @@
+{
+  "downloadTotal": 396503026,
+  "uploadTotal": 33073395,
+  "connections": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "metadata": {
+        "network": "tcp",
+        "type": "Redir",
+        "sourceIP": "198.51.100.146",
+        "destinationIP": "",
+        "sourceGeoIP": null,
+        "destinationGeoIP": null,
+        "sourceIPASN": "",
+        "destinationIPASN": "",
+        "sourcePort": "58871",
+        "destinationPort": "443",
+        "inboundIP": "198.51.100.1",
+        "inboundPort": "7892",
+        "inboundName": "DEFAULT-REDIR",
+        "inboundUser": "",
+        "rematchName": "",
+        "host": "host-1.example.com",
+        "dnsMode": "normal",
+        "uid": 0,
+        "process": "",
+        "processPath": "",
+        "specialProxy": "",
+        "specialRules": "",
+        "remoteDestination": "192.0.2.205",
+        "dscp": 0,
+        "sniffHost": "host-1.example.com"
+      },
+      "upload": 2060,
+      "download": 4721,
+      "start": "2026-12-31T21:10:09.780810918+08:00",
+      "chains": [
+        "DIRECT"
+      ],
+      "providerChains": [
+        ""
+      ],
+      "rule": "GeoSite",
+      "rulePayload": "apple"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000002",
+      "metadata": {
+        "network": "tcp",
+        "type": "Inner",
+        "sourceIP": "",
+        "destinationIP": "192.0.2.206",
+        "sourceGeoIP": null,
+        "destinationGeoIP": null,
+        "sourceIPASN": "",
+        "destinationIPASN": "",
+        "sourcePort": "0",
+        "destinationPort": "443",
+        "inboundIP": "",
+        "inboundPort": "0",
+        "inboundName": "",
+        "inboundUser": "",
+        "rematchName": "",
+        "host": "",
+        "dnsMode": "normal",
+        "uid": 0,
+        "process": "",
+        "processPath": "",
+        "specialProxy": "Exit-A",
+        "specialRules": "",
+        "remoteDestination": "192.0.2.207",
+        "dscp": 0,
+        "sniffHost": ""
+      },
+      "upload": 2904,
+      "download": 8130,
+      "start": "2026-12-31T21:09:02.36308033+08:00",
+      "chains": [
+        "Node-A",
+        "Exit-A"
+      ],
+      "providerChains": [
+        "",
+        ""
+      ],
+      "rule": "",
+      "rulePayload": ""
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000003",
+      "metadata": {
+        "network": "tcp",
+        "type": "Redir",
+        "sourceIP": "198.51.100.146",
+        "destinationIP": "",
+        "sourceGeoIP": null,
+        "destinationGeoIP": null,
+        "sourceIPASN": "",
+        "destinationIPASN": "",
+        "sourcePort": "58704",
+        "destinationPort": "443",
+        "inboundIP": "198.51.100.1",
+        "inboundPort": "7892",
+        "inboundName": "DEFAULT-REDIR",
+        "inboundUser": "",
+        "rematchName": "",
+        "host": "host-2.example.com",
+        "dnsMode": "normal",
+        "uid": 0,
+        "process": "",
+        "processPath": "",
+        "specialProxy": "",
+        "specialRules": "",
+        "remoteDestination": "192.0.2.208",
+        "dscp": 0,
+        "sniffHost": "host-2.example.com"
+      },
+      "upload": 2020,
+      "download": 2272,
+      "start": "2026-12-31T20:52:23.736183794+08:00",
+      "chains": [
+        "DIRECT"
+      ],
+      "providerChains": [
+        ""
+      ],
+      "rule": "DomainSuffix",
+      "rulePayload": "host-3.example.com"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000004",
+      "metadata": {
+        "network": "tcp",
+        "type": "Redir",
+        "sourceIP": "198.51.100.146",
+        "destinationIP": "",
+        "sourceGeoIP": null,
+        "destinationGeoIP": null,
+        "sourceIPASN": "",
+        "destinationIPASN": "",
+        "sourcePort": "58712",
+        "destinationPort": "5223",
+        "inboundIP": "198.51.100.1",
+        "inboundPort": "7892",
+        "inboundName": "DEFAULT-REDIR",
+        "inboundUser": "",
+        "rematchName": "",
+        "host": "host-4.example.com",
+        "dnsMode": "fake-ip",
+        "uid": 0,
+        "process": "",
+        "processPath": "",
+        "specialProxy": "",
+        "specialRules": "",
+        "remoteDestination": "192.0.2.209",
+        "dscp": 0,
+        "sniffHost": ""
+      },
+      "upload": 40686,
+      "download": 14695,
+      "start": "2026-12-31T20:52:37.811853448+08:00",
+      "chains": [
+        "DIRECT"
+      ],
+      "providerChains": [
+        ""
+      ],
+      "rule": "GeoSite",
+      "rulePayload": "apple"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000005",
+      "metadata": {
+        "network": "udp",
+        "type": "TProxy",
+        "sourceIP": "2001:db8:1::11",
+        "destinationIP": "2001:db8:7::11",
+        "sourceGeoIP": null,
+        "destinationGeoIP": [],
+        "sourceIPASN": "",
+        "destinationIPASN": "",
+        "sourcePort": "59771",
+        "destinationPort": "3478",
+        "inboundIP": "::",
+        "inboundPort": "7895",
+        "inboundName": "DEFAULT-TPROXY",
+        "inboundUser": "",
+        "rematchName": "",
+        "host": "",
+        "dnsMode": "normal",
+        "uid": 0,
+        "process": "",
+        "processPath": "",
+        "specialProxy": "",
+        "specialRules": "",
+        "remoteDestination": "192.0.2.207",
+        "dscp": 0,
+        "sniffHost": ""
+      },
+      "upload": 3240,
+      "download": 3520,
+      "start": "2026-12-31T21:10:30.66467316+08:00",
+      "chains": [
+        "Node-A",
+        "Exit-A"
+      ],
+      "providerChains": [
+        "",
+        ""
+      ],
+      "rule": "Match",
+      "rulePayload": ""
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000006",
+      "metadata": {
+        "network": "tcp",
+        "type": "Redir",
+        "sourceIP": "198.51.100.146",
+        "destinationIP": "",
+        "sourceGeoIP": null,
+        "destinationGeoIP": null,
+        "sourceIPASN": "",
+        "destinationIPASN": "",
+        "sourcePort": "58707",
+        "destinationPort": "443",
+        "inboundIP": "198.51.100.1",
+        "inboundPort": "7892",
+        "inboundName": "DEFAULT-REDIR",
+        "inboundUser": "",
+        "rematchName": "",
+        "host": "host-5.example.com",
+        "dnsMode": "normal",
+        "uid": 0,
+        "process": "",
+        "processPath": "",
+        "specialProxy": "",
+        "specialRules": "",
+        "remoteDestination": "2001:db8:8::11",
+        "dscp": 0,
+        "sniffHost": "host-5.example.com"
+      },
+      "upload": 4089,
+      "download": 2272,
+      "start": "2026-12-31T20:52:23.870202897+08:00",
+      "chains": [
+        "DIRECT"
+      ],
+      "providerChains": [
+        ""
+      ],
+      "rule": "DomainSuffix",
+      "rulePayload": "host-3.example.com"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000007",
+      "metadata": {
+        "network": "tcp",
+        "type": "Redir",
+        "sourceIP": "198.51.100.146",
+        "destinationIP": "",
+        "sourceGeoIP": null,
+        "destinationGeoIP": null,
+        "sourceIPASN": "",
+        "destinationIPASN": "",
+        "sourcePort": "58706",
+        "destinationPort": "443",
+        "inboundIP": "198.51.100.1",
+        "inboundPort": "7892",
+        "inboundName": "DEFAULT-REDIR",
+        "inboundUser": "",
+        "rematchName": "",
+        "host": "host-6.example.com",
+        "dnsMode": "normal",
+        "uid": 0,
+        "process": "",
+        "processPath": "",
+        "specialProxy": "",
+        "specialRules": "",
+        "remoteDestination": "192.0.2.210",
+        "dscp": 0,
+        "sniffHost": "host-6.example.com"
+      },
+      "upload": 88478,
+      "download": 10194,
+      "start": "2026-12-31T20:52:23.858535941+08:00",
+      "chains": [
+        "DIRECT"
+      ],
+      "providerChains": [
+        ""
+      ],
+      "rule": "DomainSuffix",
+      "rulePayload": "host-3.example.com"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000008",
+      "metadata": {
+        "network": "tcp",
+        "type": "Redir",
+        "sourceIP": "198.51.100.146",
+        "destinationIP": "",
+        "sourceGeoIP": null,
+        "destinationGeoIP": null,
+        "sourceIPASN": "",
+        "destinationIPASN": "",
+        "sourcePort": "58708",
+        "destinationPort": "443",
+        "inboundIP": "198.51.100.1",
+        "inboundPort": "7892",
+        "inboundName": "DEFAULT-REDIR",
+        "inboundUser": "",
+        "rematchName": "",
+        "host": "host-7.example.com",
+        "dnsMode": "normal",
+        "uid": 0,
+        "process": "",
+        "processPath": "",
+        "specialProxy": "",
+        "specialRules": "",
+        "remoteDestination": "192.0.2.211",
+        "dscp": 0,
+        "sniffHost": "host-7.example.com"
+      },
+      "upload": 16837,
+      "download": 8374,
+      "start": "2026-12-31T20:52:23.703228227+08:00",
+      "chains": [
+        "DIRECT"
+      ],
+      "providerChains": [
+        ""
+      ],
+      "rule": "DomainSuffix",
+      "rulePayload": "host-3.example.com"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000009",
+      "metadata": {
+        "network": "tcp",
+        "type": "Redir",
+        "sourceIP": "198.51.100.146",
+        "destinationIP": "",
+        "sourceGeoIP": null,
+        "destinationGeoIP": null,
+        "sourceIPASN": "",
+        "destinationIPASN": "",
+        "sourcePort": "58765",
+        "destinationPort": "443",
+        "inboundIP": "198.51.100.1",
+        "inboundPort": "7892",
+        "inboundName": "DEFAULT-REDIR",
+        "inboundUser": "",
+        "rematchName": "",
+        "host": "host-8.example.com",
+        "dnsMode": "normal",
+        "uid": 0,
+        "process": "",
+        "processPath": "",
+        "specialProxy": "",
+        "specialRules": "",
+        "remoteDestination": "2001:db8:9::11",
+        "dscp": 0,
+        "sniffHost": "host-8.example.com"
+      },
+      "upload": 1990,
+      "download": 6344,
+      "start": "2026-12-31T20:54:25.305502146+08:00",
+      "chains": [
+        "DIRECT"
+      ],
+      "providerChains": [
+        ""
+      ],
+      "rule": "DomainSuffix",
+      "rulePayload": "host-3.example.com"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000010",
+      "metadata": {
+        "network": "tcp",
+        "type": "Redir",
+        "sourceIP": "198.51.100.146",
+        "destinationIP": "",
+        "sourceGeoIP": null,
+        "destinationGeoIP": null,
+        "sourceIPASN": "",
+        "destinationIPASN": "",
+        "sourcePort": "58705",
+        "destinationPort": "443",
+        "inboundIP": "198.51.100.1",
+        "inboundPort": "7892",
+        "inboundName": "DEFAULT-REDIR",
+        "inboundUser": "",
+        "rematchName": "",
+        "host": "host-9.example.com",
+        "dnsMode": "normal",
+        "uid": 0,
+        "process": "",
+        "processPath": "",
+        "specialProxy": "",
+        "specialRules": "",
+        "remoteDestination": "2001:db8:10::11",
+        "dscp": 0,
+        "sniffHost": "host-9.example.com"
+      },
+      "upload": 5535,
+      "download": 2272,
+      "start": "2026-12-31T20:52:23.923426847+08:00",
+      "chains": [
+        "DIRECT"
+      ],
+      "providerChains": [
+        ""
+      ],
+      "rule": "DomainSuffix",
+      "rulePayload": "host-3.example.com"
+    }
+  ],
+  "memory": 0
+}

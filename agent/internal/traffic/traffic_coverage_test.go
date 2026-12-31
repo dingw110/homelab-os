@@ -559,13 +559,13 @@ func TestAggregateMergeTrimLiveRankingAndArchiveGaps(t *testing.T) {
 	// 2. live_ranking topRows heap + ReadConnections error/null/unknown-field cases.
 	h := topRows[model.MihomoFlow]{rows: make([]model.MihomoFlow, 0, 3), compare: compareFlow}
 	for i := 0; i < 6; i++ {
-		h.add(model.MihomoFlow{ID: fmt.Sprintf("f%d", i), DownloadMB: float64(i)})
+		h.add(model.MihomoFlow{ID: fmt.Sprintf("f%d", i), TotalBytes: uint64(i)})
 	}
-	h.Push(model.MihomoFlow{ID: "extra", DownloadMB: 99})
+	h.Push(model.MihomoFlow{ID: "extra", TotalBytes: 99})
 	_ = h.Pop()
 	topFlows := h.sorted()
 	if len(topFlows) != 3 || topFlows[0].ID != "f5" {
-		t.Fatalf("unexpected topFlows: %+v", topFlows)
+		t.Fatal("incorrect flow ranking by total bytes")
 	}
 	if _, err := ReadConnections(strings.NewReader(`[]`)); err == nil {
 		t.Fatal("expected error for non-object snapshot")

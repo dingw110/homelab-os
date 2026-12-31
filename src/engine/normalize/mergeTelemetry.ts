@@ -314,6 +314,7 @@ export function mergeLiveTelemetry(
   }
 
   // Real live flows from Mihomo /connections (mapped to real client names + real byte-delta Mbps)
+  const clientByMac = new Map(nextClients.map(c => [c.mac.toUpperCase(), c]));
   const clientByIP = new Map(nextClients.map((c) => [c.ip, c]));
   const prevFlowById = new Map(base.flows.map((flow) => [flow.id, flow]));
   const prevBytesById = flowBytesByList.get(base.flows);
@@ -328,11 +329,10 @@ export function mergeLiveTelemetry(
   for (const f of rawFlows) {
     if (!f || typeof f !== "object" || typeof f.id !== "string" || !f.id) continue;
     const sourceIp = typeof f.sourceIp === "string" ? f.sourceIp : "";
-    const cli = sourceIp ? clientByIP.get(sourceIp) : undefined;
-    const fExtra = f as { dest?: unknown; chain?: unknown };
-    const host = typeof f.host === "string" ? f.host : typeof fExtra.dest === "string" ? fExtra.dest : "";
+    const cli = (f.sourceMac ? clientByMac.get(f.sourceMac.toUpperCase()) : undefined) ?? (sourceIp ? clientByIP.get(sourceIp) : undefined);
+    const host = typeof f.host === "string" ? f.host : typeof f.dest === "string" ? f.dest : "";
     const egress =
-      typeof f.egress === "string" ? f.egress : typeof fExtra.chain === "string" ? fExtra.chain : "";
+      typeof f.egress === "string" ? f.egress : typeof f.chain === "string" ? f.chain : "";
     const rule = typeof f.rule === "string" ? f.rule : "";
     const rulePayload = typeof f.rulePayload === "string" ? f.rulePayload : "";
     const portNum = finiteNum(f.port);
@@ -340,8 +340,7 @@ export function mergeLiveTelemetry(
     const ulMb = finiteNum(f.uploadMb);
     const hasValidBytes = dlMb !== undefined && dlMb >= 0 && ulMb !== undefined && ulMb >= 0;
     const totalMbRaw = hasValidBytes ? dlMb + ulMb : undefined;
-    const totalMb = totalMbRaw !== undefined ? Number(totalMbRaw.toFixed(2)) : 0;
-    const currBytes = totalMbRaw !== undefined ? totalMbRaw * BYTES_PER_MIB : undefined;
+    const currBytes = finiteNum(f.totalBytes) ?? (totalMbRaw !== undefined ? totalMbRaw * BYTES_PER_MIB : undefined);
 
     const prevFlow = prevFlowById.get(f.id);
     const prevBytes = prevBytesById?.get(f.id);
@@ -373,7 +372,8 @@ export function mergeLiveTelemetry(
       action: egress === "REJECT" ? "block" : f.isProxy ? "proxy" : "allow",
       egress,
       rateMbps,
-      totalMb,
+      chain: f.chain,
+      totalBytes: currBytes,
     };
     nextFlowsRaw.push(nextFlow);
   }
@@ -411,11 +411,13 @@ export function mergeLiveTelemetry(
   for (const rp of rawRuleProviders) {
     if (!rp || typeof rp !== "object" || typeof rp.name !== "string" || !rp.name) continue;
     const ruleCount = finiteNum(rp.ruleCount);
+    const behavior = rp.behavior?.toLowerCase();
+    const vehicle = rp.vehicleType?.toLowerCase();
     nextRuleProvidersRaw.push({
       id: rp.name,
       name: rp.name,
-      behavior: rp.behavior === "ipcidr" || rp.behavior === "classical" ? rp.behavior : "domain",
-      target: "Nikki",
+      behavior: behavior === "ipcidr" || behavior === "classical" || behavior === "domain" ? behavior : undefined,
+      sourceLabel: [vehicle === "http" ? "HTTP" : vehicle === "file" ? "File" : rp.vehicleType, rp.sourceHost, rp.format].filter(Boolean).join(" / "),
       ruleCount: ruleCount !== undefined ? ruleCount : 0,
       hits: 0,
       trafficGb: 0,
@@ -446,7 +448,12 @@ export function mergeLiveTelemetry(
         proxyRatePending: mihomoRaw.proxyRatePending,
         memorySource: typeof mihomoRaw.memorySource === "string" ? mihomoRaw.memorySource : undefined,
         mode: mMode,
-        tunStack: "Nikki / tproxy",
+        core: mihomoRaw.core || "mihomo",
+        tunStack: mihomoRaw.tunStack?.trim() || undefined,
+        mihomoConnections: finiteNum(mihomoRaw.mihomoConnections),
+        processBytes: finiteNum(mihomoRaw.processBytes),
+        proxyBytes: finiteNum(mihomoRaw.proxyBytes),
+        directBytes: finiteNum(mihomoRaw.directBytes),
         memoryMb: finiteNum(mihomoRaw.memoryMb),
         activeConnections: finiteNum(mihomoRaw.connections),
         proxyTrafficGb: finiteNum(mihomoRaw.proxyTrafficGb),
@@ -456,12 +463,11 @@ export function mergeLiveTelemetry(
       }
     : {
         online: false,
-        version: tr("未启动 (Nikki 已停止)"),
+        version: tr("离线"),
         path: base.mihomo.path.length === 0 ? base.mihomo.path : [],
         proxyRates: base.mihomo.proxyRates.length === 0 ? base.mihomo.proxyRates : [],
         rates: mergeRates(base.mihomo.rates, mihomoRaw?.rates),
         mode: "direct" as MihomoMode,
-        tunStack: tr("底座直连"),
         memoryMb: undefined,
         activeConnections: finiteNum(mihomoRaw?.connections),
         proxyTrafficGb: undefined,
