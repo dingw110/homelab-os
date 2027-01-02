@@ -295,7 +295,7 @@ export function SettingsSectionBody({
               className={`u5-btn ${armedKey === "wan" ? "u5-btn-danger" : "u5-btn-secondary"}`}
             >
               <RefreshCw size={13} className={busyKey === "wan" ? "animate-spin" : ""} />
-              <span>{armedKey === "wan" ? tr("确认重拨") : tr("PPPoE 重拨")}</span>
+              <span>{armedKey === "wan" ? tr("确认重连外网") : tr("重连外网")}</span>
             </button>
           </div>
           <div className="grid grid-cols-1 gap-x-8 gap-y-2.5 py-1 text-[length:var(--u5-fs-sm)] sm:grid-cols-2">

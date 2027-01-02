@@ -95,6 +95,8 @@ func ledgerMAC(s string) string {
 	return strings.ToUpper(sysx.NormalizeMAC(s))
 }
 
+func DHCPv4Enabled(o map[string]string) bool { return o["ignore"] != "1" && o["dhcpv4"] != "disabled" }
+
 func BuildLedger(secs []InventorySection, prefixes map[string]netip.Prefix, leases, neighbors []byte, now int64) DHCPLedger {
 	out := DHCPLedger{Sources: map[string]bool{"config": true, "leases": true, "neighbors": true}, Pools: []DHCPPool{}, Entries: []LedgerAddress{}}
 	type identity struct{ ip, mac string }
@@ -114,7 +116,7 @@ func BuildLedger(secs []InventorySection, prefixes map[string]netip.Prefix, leas
 	}
 	for _, s := range secs {
 		o := s.Options
-		if s.Kind == "dhcp" && o["ignore"] != "1" && o["dhcpv4"] != "disabled" {
+		if s.Kind == "dhcp" && DHCPv4Enabled(o) {
 			out.Pools = append(out.Pools, makePool(s, prefixes[o["interface"]]))
 		}
 		if s.Kind != "host" {
@@ -166,14 +168,16 @@ func BuildLedger(secs []InventorySection, prefixes map[string]netip.Prefix, leas
 	return out
 }
 
-func parseLedgerLeases(leases []byte, now int64, row func(ip, mac string) *LedgerAddress, sources map[string]bool) {
+// VisitActiveLeases reports valid IPv4 leases and returns false for incomplete input.
+func VisitActiveLeases(leases []byte, now int64, visit func(ip, mac, name string, exp int64)) bool {
+	complete := true
 	for _, line := range strings.Split(string(leases), "\n") {
 		f := strings.Fields(line)
 		if len(f) == 0 || f[0] == "duid" {
 			continue
 		}
 		if len(f) < 4 {
-			sources["leases"] = false
+			complete = false
 			continue
 		}
 		ip, err := netip.ParseAddr(f[2])
@@ -183,20 +187,33 @@ func parseLedgerLeases(leases []byte, now int64, row func(ip, mac string) *Ledge
 		exp, e := strconv.ParseInt(f[0], 10, 64)
 		mac := ledgerMAC(f[1])
 		if err != nil || !ip.Is4() || mac == "" || e != nil || exp < 0 {
-			sources["leases"] = false
+			complete = false
 			continue
 		}
 		if exp != 0 && exp <= now {
 			continue
 		}
-		r := row(ip.String(), mac)
+		name := f[3]
+		if name == "*" {
+			name = ""
+		}
+		visit(ip.String(), mac, name, exp)
+	}
+	return complete
+}
+
+func parseLedgerLeases(leases []byte, now int64, row func(ip, mac string) *LedgerAddress, sources map[string]bool) {
+	if !VisitActiveLeases(leases, now, func(ip, mac, name string, exp int64) {
+		r := row(ip, mac)
 		r.Expires = &exp
 		if r.Kind != "static" {
 			r.Kind = "dynamic"
 		}
-		if r.Name == "" && f[3] != "*" {
-			r.Name = f[3]
+		if r.Name == "" {
+			r.Name = name
 		}
+	}) {
+		sources["leases"] = false
 	}
 }
 

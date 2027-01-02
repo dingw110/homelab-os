@@ -132,10 +132,10 @@ function OverviewSecurityDnsBlock({
       value: tr("{0} 台", vpnZoneCount),
       tone: "text-[var(--u5-ok)]",
     });
-  } else {
+  } else if (snap.mihomo.tunStack) {
     securityMetrics.push({
       label: tr("透明流栈"),
-      value: snap.mihomo.tunStack || "tproxy / fw4",
+      value: snap.mihomo.tunStack,
       tone: snap.mihomo.online ? "text-[var(--u5-ok)]" : "text-[var(--u5-ink-2)]",
     });
   }

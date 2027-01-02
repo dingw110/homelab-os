@@ -95,7 +95,13 @@ When `driveRoots` is omitted, Drive defaults to an empty root list (fail-closed)
 | `primaryFs`, `secondaryFs`, `overlayFs` | `string` | Filesystem labels for display. |
 | `primaryLabel`, `secondaryLabel`, `overlayLabel` | `string` | Human-readable volume titles. |
 | `primaryRole`, `secondaryRole`, `overlayRole` | `string` | Short role descriptions. |
-| `routerDataDir` | `string` | Canonical persistent data directory passed via `-data` on the installed router (e.g. `/mnt/nvme-docker/apps/hl-home`). |
+| `routerDataDir` | `string` | Canonical persistent data directory passed via `-data` on the installed router (e.g. `/mnt/nvme-docker/apps/hl-home`). It does not turn router mode on by itself. |
+
+#### Router mode (`routerMode`)
+
+Only the Linux service running at `/usr/local/bin/homelab-agent` with `-data` equal to `storageMounts.routerDataDir` (default `/var/lib/homelab-agent`) can enable installed-router features including rescue, guardian recovery, policy reconciliation and Samba writes. Neither `routerMode`, `HOMELAB_ROUTER_MODE` nor init script arguments grant these privileges. The service requires the cpu, memory and pids cgroup controllers.
+
+`countryDb`, `haStorageDir` and everything else that is only read work the same in both modes.
 
 ### 7. Home Assistant & Probes
 
@@ -153,7 +159,7 @@ When `<DataDir>/site.json` does not exist:
 3. `IsLANHostIP` returns `false` (blocking port-forward/static-DHCP LAN targets until `lanSubnet` is configured).
 4. `IsAllowedHost` allows **only** loopback (`127.0.0.1`, `localhost`, `::1`) to prevent DNS rebinding.
 5. `drive.RootsFromSite` returns an empty slice, and `validateSambaPath` rejects all paths until `storageMounts` or `driveRoots` is configured.
-6. **Router protection stays active**: in `prepareRouter`, if `site.json` is missing or omits `storageMounts.routerDataDir` on an installed router (detected via `HOMELAB_ROUTER_MODE=1`, `/etc/openwrt_release`, or `-data` matching `/etc/init.d/homelab-agent`), the agent binds `routerDataDir` to `-data` and emits a loud `WARN` log so cgroup limits, guardian recovery, and policy6 enforcement never silently turn off.
+6. If the router data directory is omitted, the installed service checks against the default directory above.
 
 ### Corrupt `site.json`
 
@@ -174,7 +180,17 @@ To reset a lost password, run `--init-auth` again. It writes a new file: everybo
 
 ## Hardware Limits
 
-- WAN telemetry reads `network.interface.wan` from netifd. It uses `device` for port counters and `l3_device` for routed traffic and address tracking. LAN remains `br-lan`. The chassis drawing shows `eth0` to `eth5`.
+Restart the agent after changing these settings. Use [site.example.json](site.example.json) for ordinary routers with `wan`. For a modem reporting `USB` and `USBv6`, copy [site.example.5g.json](site.example.5g.json) instead. Both examples leave the following capabilities locked by default.
+
+- `proxyReadOnly` defaults to `true` even when null. It is a guard rail against accidental changes. It provides no security boundary. Only explicit `false` enables normal proxy mutations, group delay tests, autopilot automation and proxy speed tests.
+- `proxyDelayTest` defaults to `"off"` in read-only mode. `"leaf"` allows a single POST to `/api/v1/mihomo/delay` with `{"proxy":"Example Node"}`. The agent checks live adapter metadata and probes only recognized leaf types at `/proxies/<name>/delay`. Group and bulk tests remain forbidden. The overview’s group-based latency probe reports unavailable. Writable mode keeps the existing group and bulk behavior.
+- `wanReconnect` defaults to `"off"`. Only `"ifup"` permits a confirmed reconnect on the telemetry interface. This can disconnect remote access. The audit event includes the interface name.
+- `cronWrites` defaults to `false`. Enabling writes allows arbitrary root commands that can bypass proxy restrictions. Reading schedules remains available.
+- `mcpEnabled` defaults to `false` and blocks `/mcp` independently of authentication settings. Enabling it still requires the existing MCP authorization and creates no tokens.
+- `publicIpLookup` defaults to `false`. Enabling it allows the ISP resolver to send the public WAN IPv4 address to `ipwho.is` and potentially `rdap.apnic.net`.
+- Local Wi-Fi clients use `2.4g` and `5g`. The two-band client contract groups 6 GHz with 5 GHz for filters, MCP and SNR history. Radio telemetry retains the exact `6 GHz` label. Client data alone cannot distinguish the two high bands.
+- Set `wanInterface` to the netifd logical interface used for status and reconnect (for example, `"USB"` for a 5G modem). The key must be spelled `wanInterface`; other names such as `wan` are ignored. When it is missing or empty, the agent uses the interface holding the IPv4 default route with the lowest metric, skipping tunnels, interfaces that are down and unplugged ports. It assumes `wan` when there is no such route. A configured interface that is down or unplugged gives way to the default route in the same manner, but reconnect still acts on the configured one. Set `wan6Interface` to the logical interface reporting delegated prefixes (for example, `"USBv6"`). An explicit name selects only that interface. When omitted or empty, custom uplinks use the first interface with a usable delegated prefix on the same routed device, in order `<uplink>6`, `<uplink>_6`, then `<uplink>v6`. An uplink named `wan` accepts only `wan6` and `wan_6` with equal priority. Both names are case-sensitive and must match `^[A-Za-z0-9_][A-Za-z0-9_.-]{0,14}$`. The firewall zone remains `wan`.
+- WAN telemetry reads the uplink from the netifd interface dump. An uplink on a `wwan*` or `rmnet*` device, or using a modem protocol such as `qmi`, is shown as `5G (<name>)`. Telemetry uses `l3_device` for port counters, routed traffic and address tracking, except for PPPoE, which uses the physical `device` for port counters. If `l3_device` is empty, port counters fall back to `device`. LAN remains `br-lan`. The chassis drawing shows `eth0` to `eth5`.
 - Usage and SMART views expect the `driveRoots` keys `nvme` and `sata`.
 - Daily totals and schedules use Beijing time (UTC+8).
 
@@ -206,3 +222,43 @@ To reset a lost password, run `--init-auth` again. It writes a new file: everybo
    cat /proc/$(pidof homelab-agent)/cgroup
    ```
 6. Ensure `site.json` is listed in `.gitignore` and never committed to git.
+
+## Local Wi-Fi
+
+With no entries in `apNodes`, the agent reads local AP radios and associated clients’ signal levels with `iwinfo`. If discovery fails or returns no APs, it uses `iw dev` and per-interface station dumps. Local and external AP collection cannot be combined. Any configured AP entry disables local polling. Floorplan walk tests require an external Xiaomi AP with SSH and a supported wireless interface. Configured Xiaomi and Deco sources retain their existing collection paths.
+
+## Listen address
+
+The agent listens on loopback by default. To bind to the gateway’s Tailscale address, add `-listen 100.x.y.z:4180` to the agent startup command. Replace the placeholder with the local Tailscale address and add it to `allowedHosts` in `site.json` (for example, `"allowedHosts": ["100.x.y.z"]`). Include any hostname used by the browser too, without a port, to avoid HTTP 403. The agent retries an unassigned listen address for up to 60 seconds before exiting. This is a command-line flag, separate from `site.json`.
+
+## Local router status
+
+The hardware radio tab requests `GET /api/v1/router/status` while visible. So does the gateway page, once for the H5000M cutaway and the WWAN port together, when it shows either. Local Wi-Fi and LAN DHCP status need no extra configuration. The modem panel and all qmodem calls are disabled by default. To enable the panel, set the following in `site.json` using the router's qmodem section identifier.
+
+```json
+{"modem":{"backend":"qmodem","section":"2_1"}}
+```
+
+Only the exact backend `qmodem` with a section of 1–64 ASCII letters, digits or underscores enables collection. The agent serializes seven read calls with a two-second timeout each, seven seconds in total, and caches the status for ten seconds. Traffic counters come directly from qmodem. Band lists show the configured selections.
+
+The status holds the last four IMEI digits only. `GET /api/v1/router/imei` reads the full number from qmodem when someone clicks it. It is never cached, stored or logged. The endpoint needs a signed-in session or a whitelisted device, rejects API tokens, and returns 403 while no admin password is set (`--init-auth`).
+
+### Signal bars
+
+A cellular port (`wwan*` or `rmnet*`) shows signal bars instead of a socket. They use the 5G carrier when there is one, otherwise LTE. RSRP and SINR are rated separately and the lower rating counts:
+
+| Bars | RSRP | SINR |
+| --- | --- | --- |
+| 4 | ≥ -85 dBm | ≥ 20 dB |
+| 3 | ≥ -95 dBm | ≥ 13 dB |
+| 2 | ≥ -105 dBm | ≥ 5 dB |
+| 1 | ≥ -115 dBm | ≥ 0 dB |
+| 0 | lower | lower |
+
+With one value missing the other decides. With both missing, the port down or the last read failed, all bars are grey and the signal counts as unknown. The thresholds are `SIGNAL_BARS` in `src/features/hardware/cellularSignal.ts`.
+
+## Gateway illustration
+
+Use `"deviceModel":"h5000m"` or `"deviceModel":"n150"` at the top level. Omitted or `"auto"` detects H5000M from OpenWrt's `/tmp/sysinfo/model` and otherwise uses N150. Unknown settings use N150. Modem collection still requires the separate modem configuration.
+
+The H5000M cutaway shows the fan level as a percentage of the `pwmfan` duty, or of the fan's cooling steps when no duty is exposed. The board has no tachometer. The sockets and the five LEDs are illustrative and carry no status. The modem artwork follows the manufacturer and model reported by qmodem.

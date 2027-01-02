@@ -181,6 +181,10 @@ func (h floorplanRoutes) resolveFloorplanSurveyTarget(w http.ResponseWriter, r *
 		return nil, "", "", "", false
 	}
 
+	if hasAP && apInfo.UplinkNode == localAPNode {
+		writeAPIError(w, http.StatusConflict, httpx.CodeUnsupportedIface, "点测仅支持通过 SSH 连接的外部小米主 AP 的指定无线接口")
+		return nil, "", "", "", false
+	}
 	if hasAP {
 		ifname = apInfo.Ifname
 	}
@@ -202,7 +206,7 @@ func (h floorplanRoutes) resolveFloorplanSurveyTarget(w http.ResponseWriter, r *
 	case "wl1", "wl17":
 		band = "2.4g"
 	default:
-		writeAPIError(w, http.StatusConflict, httpx.CodeUnsupportedIface, "未检测到该设备在主 AP 的无线关联，请确认已连上家庭 Wi-Fi 后重试")
+		writeAPIError(w, http.StatusConflict, httpx.CodeUnsupportedIface, "点测仅支持通过 SSH 连接的外部小米主 AP 的指定无线接口")
 		return nil, "", "", "", false
 	}
 	return target, mac, ifname, band, true

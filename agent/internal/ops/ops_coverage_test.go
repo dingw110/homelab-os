@@ -276,7 +276,8 @@ func TestConfigChangeStageRecoveryAndMiddleware(t *testing.T) {
 		t.Fatalf("GET recovery idle = %d %s", rec.Code, rec.Body.String())
 	}
 
-	// Stage again and test POST undo
+	// Stage again and test POST undo with proxy writes enabled.
+	st.ProxyWritable = func() bool { return true }
 	_ = os.WriteFile(cfgFile, []byte("before2\n"), 0o600)
 	rec = httptest.NewRecorder()
 	StageConfig(rec, httptest.NewRequest(http.MethodPost, "/stage", nil), safeops.Service{Name: "nikki"}, safeops.Service{Name: "nikki"}, []byte("before2\n"), []byte("after2\n"), hooks)
@@ -536,8 +537,8 @@ EOF`)
 	if !tel.Online || tel.MemorySource != "rss" || tel.MemoryMB != 64.5 {
 		t.Fatalf("ReadMihomoTelemetryLocked = %+v", tel)
 	}
-	RecoverPendingNikkiRollback("", cfg)
-	RecoverPendingNikkiRollback(t.TempDir(), cfg)
+	RecoverPendingNikkiRollback("", cfg, true)
+	RecoverPendingNikkiRollback(t.TempDir(), cfg, true)
 	if !strings.HasSuffix(NikkiPendingRollbackPath("/tmp/x"), "nikki-mixin.pending-rollback.yaml") {
 		t.Fatal("NikkiPendingRollbackPath mismatch")
 	}
@@ -928,7 +929,7 @@ func TestHostWrappersAndNotifierRun(t *testing.T) {
 	if !h.MWait(time.Second) {
 		t.Fatal("MWait should succeed")
 	}
-	h.MRecover()
+	h.MRecover(true)
 	_, _ = h.MRulesErr()
 	_ = h.MRules()
 	h.MRefresh(true)
@@ -938,4 +939,16 @@ func TestHostWrappersAndNotifierRun(t *testing.T) {
 	h.Trace(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/trace?target=203.0.113.1", nil))
 	h.MDNS(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/mdns", nil))
 	h.Cap(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/cap", nil))
+}
+
+func TestReadOnlyNikkiMarker(t *testing.T) {
+	dir := t.TempDir()
+	marker := NikkiPendingRollbackPath(dir)
+	if err := os.WriteFile(marker, []byte("pending"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	RecoverPendingNikkiRollback(dir, MihomoClientConfig{}, true)
+	if b, err := os.ReadFile(marker); err != nil || string(b) != "pending" {
+		t.Fatal(err, string(b))
+	}
 }

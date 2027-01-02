@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"net"
 	"net/netip"
@@ -15,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"homelab-agent/internal/config"
 	"homelab-agent/internal/model"
 	"homelab-agent/internal/sysx"
 )
@@ -34,39 +34,19 @@ type WANAssignment struct {
 
 // ParseWANAssignment extracts the active WAN IPv4 and delegated IPv6 prefix from a netifd dump.
 // An interface address (including the WAN's own global IPv6 address) is not a delegated prefix.
-func ParseWANAssignment(raw []byte, session string) WANAssignment {
-	var status struct {
-		Interfaces []struct {
-			Name string `json:"interface"`
-			WANStatus
-			Prefixes []struct {
-				Address   string `json:"address"`
-				Mask      int    `json:"mask"`
-				Valid     *int64 `json:"valid"`
-				Preferred *int64 `json:"preferred"`
-			} `json:"ipv6-prefix"`
-		} `json:"interface"`
-	}
-	if json.Unmarshal(raw, &status) != nil || session == "" {
-		return WANAssignment{}
-	}
-	var wan WANStatus
-	for _, nic := range status.Interfaces {
-		if nic.Name == "wan" {
-			wan = nic.WANStatus
-			break
-		}
-	}
+func ParseWANAssignment(raw []byte, session string, site *config.SiteConfig) WANAssignment {
+	nics := parseNetifdDump(raw)
+	wan := resolveUplink(nics, site, unplugged)
 	out := WANAssignment{Session: session, IP: wan.IPv4(), Protocol: wan.Proto}
-	if out.IP == "" {
+	if session == "" || out.IP == "" {
 		return WANAssignment{}
 	}
-	for _, nic := range status.Interfaces {
+	bestPriority := 0
+	for _, nic := range nics {
 		if !nic.Up || nic.L3Device != wan.L3Device {
 			continue
 		}
-		switch nic.Name {
-		case "wan6", "wan_6":
+		if priority := site.WAN6Priority(wan.Name, nic.Name); priority > 0 && priority >= bestPriority {
 			for _, pd := range nic.Prefixes {
 				if pd.Mask < 1 || pd.Mask > 128 || (pd.Valid != nil && *pd.Valid == 0) || (pd.Preferred != nil && *pd.Preferred == 0) {
 					continue
@@ -77,7 +57,8 @@ func ParseWANAssignment(raw []byte, session string) WANAssignment {
 				}
 				prefix := netip.PrefixFrom(ip, pd.Mask).Masked().String()
 				// A stable choice while netifd reports two usable prefixes.
-				if out.Prefix == "" || prefix < out.Prefix {
+				if priority > bestPriority || prefix < out.Prefix {
+					bestPriority = priority
 					out.Prefix = prefix
 				}
 			}
@@ -86,8 +67,8 @@ func ParseWANAssignment(raw []byte, session string) WANAssignment {
 	return out
 }
 
-func readWANAssignment(ctx context.Context, boot string) WANAssignment {
-	wan := ReadWANStatus(ctx)
+func readWANAssignment(ctx context.Context, boot string, site *config.SiteConfig) WANAssignment {
+	wan := ReadWANStatus(ctx, site)
 	if boot == "" || wan.IPv4() == "" {
 		return WANAssignment{}
 	}
@@ -95,16 +76,8 @@ func readWANAssignment(ctx context.Context, boot string) WANAssignment {
 	if err != nil || nic.Flags&net.FlagUp == 0 {
 		return WANAssignment{}
 	}
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	cmd := sysx.Command(ctx, "ubus", "call", "network.interface", "dump")
-	pipe, err := cmd.StdoutPipe()
-	if err != nil || cmd.Start() != nil {
-		return WANAssignment{}
-	}
-	raw, err := io.ReadAll(io.LimitReader(pipe, 256<<10))
-	_ = pipe.Close()
-	if cmd.Wait() != nil || err != nil {
+	raw, err := readNetifdDump(ctx)
+	if err != nil {
 		return WANAssignment{}
 	}
 	// A service restart keeps the existing kernel link. A new PPP link gets
@@ -113,7 +86,7 @@ func readWANAssignment(ctx context.Context, boot string) WANAssignment {
 	if err != nil || live.Index != nic.Index || live.Flags&net.FlagUp == 0 {
 		return WANAssignment{}
 	}
-	assignment := ParseWANAssignment(raw, fmt.Sprintf("%s/%d", boot, nic.Index))
+	assignment := ParseWANAssignment(raw, fmt.Sprintf("%s/%d", boot, nic.Index), site)
 	if assignment.IP != wan.IPv4() {
 		return WANAssignment{}
 	}
@@ -313,7 +286,7 @@ func (j *WANJournal) Observe(now time.Time, e WANAssignment) (*model.WANAddressS
 	e.At = now.Unix()
 	prev := j.last
 	if prev.Session != "" {
-		e.Redial = (e.Protocol == "" || e.Protocol == "pppoe") && WANKey(e.Session) != prev.Session
+		e.Redial = isDialProtocol(e.Protocol) && WANKey(e.Session) != prev.Session
 		e.NewIP = WANKey(e.IP) != prev.IP
 		e.NewPrefix = e.Prefix != "" && prev.Prefix != "" && WANKey(e.Prefix) != prev.Prefix
 	}
@@ -361,6 +334,7 @@ func (j *WANJournal) Observe(now time.Time, e WANAssignment) (*model.WANAddressS
 
 // WatchWANDeps supplies runtime hooks for WatchWANAddresses.
 type WatchWANDeps struct {
+	Site            *config.SiteConfig
 	Dir             string
 	BootID          string
 	VolumeReady     func() bool
@@ -379,7 +353,7 @@ func WatchWANAddresses(ctx context.Context, deps WatchWANDeps) {
 	ticker := time.NewTicker(30 * time.Second)
 	defer ticker.Stop()
 	for {
-		state := readWANAssignment(ctx, deps.BootID)
+		state := readWANAssignment(ctx, deps.BootID, deps.Site)
 		if ctx.Err() != nil {
 			return
 		}
@@ -412,4 +386,12 @@ func WatchWANAddresses(ctx context.Context, deps WatchWANDeps) {
 		case <-ticker.C:
 		}
 	}
+}
+
+func isDialProtocol(proto string) bool {
+	switch proto {
+	case "", "pppoe", "ppp", "qmi", "mbim", "ncm", "3g", "modem", "modemmanager", "gobinet", "quectel", "quectel-cm":
+		return true
+	}
+	return false
 }

@@ -67,7 +67,9 @@ exec /bin/cat "$WAN_STATUS"
 	if err := os.WriteFile(filepath.Join(dir, "ubus"), []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
-	raw := `{"up":true,"device":"eth1","l3_device":"eth1","proto":"dhcp","ipv4-address":[{"address":"192.0.2.4"}]}`
+	raw := `{"interface":[
+ {"interface":"wan","up":false,"device":"eth1","proto":"dhcp"},
+ {"interface":"USB","up":true,"device":"wwan0_1","l3_device":"wwan0_1","proto":"dhcp","ipv4-address":[{"address":"192.0.2.4"}],"route":[{"target":"0.0.0.0","mask":0}]}]}`
 	if err := os.WriteFile(status, []byte(raw), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -80,16 +82,19 @@ exec /bin/cat "$WAN_STATUS"
 	if data, err := os.ReadFile(calls); err != nil || string(data) != "called\n" {
 		t.Fatalf("unexpected ubus calls: %q, %v", data, err)
 	}
+	if sys := a.readSystem(-1); sys.WanInterface != "USB" || !sys.WanCellular || sys.WanIP != "192.0.2.4" || sys.WanProto != "dhcp" {
+		t.Fatalf("telemetry does not name the active uplink: %+v", sys)
+	}
 	if err := os.Truncate(status, 0); err != nil {
 		t.Fatal(err)
 	}
 	a.refreshWANStatus()
 	a.samplePortsNow()
-	if ip, proto := a.cachedWANAddress(); ip != "192.0.2.4" || proto != "dhcp" || !a.rates.wanRatePending {
-		t.Fatalf("lost address or published stale rate on first miss: %q %q", ip, proto)
+	if wan := a.cachedUplink(); wan.IPv4() != "192.0.2.4" || wan.Proto != "dhcp" || !a.rates.wanRatePending {
+		t.Fatalf("lost address or published stale rate on first miss: %+v", wan)
 	}
 	a.refreshWANStatus()
-	if ip, _ := a.cachedWANAddress(); ip != "" {
+	if a.cachedUplink().IPv4() != "" {
 		t.Fatal("stale WAN address survived repeated failures")
 	}
 	a.life.cancel()
@@ -135,7 +140,20 @@ func TestWANVirtualLinkAndCounterReset(t *testing.T) {
 	wan.Up = true
 	wan.Device = "eth1"
 	sample(22, 60, "unknown")
-	if a.readPorts()[0].Status != "down" {
-		t.Fatal("physical port incorrectly inherited virtual state")
+	if a.readPorts()[0].Status != "up" {
+		t.Fatal("unknown WAN operstate ignored netifd")
+	}
+}
+
+func TestModemWANUnknownOperstate(t *testing.T) {
+	a := &Agent{rates: agentRateState{prevPortSamples: make(map[string]prevPortState)}}
+	wan := gw.WANStatus{Device: "usb0", L3Device: "wwan0", Up: true, Proto: "qmi"}
+	now := time.Now()
+	for i := 0; i < 2; i++ {
+		now = now.Add(time.Second)
+		applyPortReads(a, []rawPortRead{{name: "wwan0", sampleAt: now, state: "unknown", rxOK: true, txOK: true, rxB: uint64(i)}}, map[string]bool{"wwan0": true}, now, wan)
+	}
+	if p := a.readPorts()[0]; p.Status != "up" || !p.RatesValid || len(a.rates.wanRates) != 1 {
+		t.Fatal(p)
 	}
 }

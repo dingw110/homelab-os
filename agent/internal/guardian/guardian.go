@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"homelab-agent/internal/config"
 	"homelab-agent/internal/safeops"
 	"homelab-agent/internal/sysx"
 )
@@ -107,7 +108,7 @@ func (ls *loopState) step(store *safeops.Store, now time.Time) error {
 			switch {
 			case errors.Is(err, safeops.ErrBusy):
 				ls.nextRetry = now.Add(3 * time.Second)
-			case errors.Is(err, safeops.ErrManual), errors.Is(err, safeops.ErrDrift):
+			case errors.Is(err, safeops.ErrProxyLocked), errors.Is(err, safeops.ErrManual), errors.Is(err, safeops.ErrDrift):
 				log.Printf("network recovery requires local review: %v", err)
 				ls.nextRetry = now.Add(5 * time.Minute)
 			default:
@@ -158,6 +159,7 @@ func Run() error {
 		return err
 	}
 	store := safeops.Installed(Restore)
+	store.ProxyWritable = func() bool { return !config.Load(resolveGuardianDataDir()).IsProxyReadOnly() }
 	store.OnRestored = publishRestore
 	// Heat protection must still run if an init script blocks or can't be reloaded.
 	go func() {

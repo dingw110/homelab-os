@@ -173,7 +173,7 @@ table inet fw4 {
 		},
 		RunCmd: func(ctx context.Context, name string, args ...string) ([]byte, error) {
 			if name == "ubus" {
-				return []byte(`{"l3_device":"pppoe-wan"}`), nil
+				return []byte(`{"interface":[{"interface":"wan","l3_device":"pppoe-wan"}]}`), nil
 			}
 			return []byte(cleanRuleset), nil
 		},

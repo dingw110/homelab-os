@@ -24,6 +24,7 @@ type HourlyDomainStat struct {
 	Egress  string `json:"e,omitempty"`
 	Rule    string `json:"r,omitempty"`
 	IsProxy bool   `json:"p,omitempty"`
+	Mixed   bool   `json:"mx,omitempty"`
 }
 
 type HourlyProxyStat struct {
@@ -42,6 +43,8 @@ type HourlyClientRollup struct {
 	ProxyUp          uint64                     `json:"pu"`
 	DirectDown       uint64                     `json:"dd"`
 	DirectUp         uint64                     `json:"du"`
+	OtherDown        uint64                     `json:"od,omitempty"`
+	OtherUp          uint64                     `json:"ou,omitempty"`
 	Conns            uint32                     `json:"c"`
 	ActiveMinutes    uint8                      `json:"am"`
 	TopDomains       []HourlyDomainStat         `json:"td,omitempty"`
@@ -61,6 +64,11 @@ type HourlyTrafficRollup struct {
 	Clients          map[string]HourlyClientRollup `json:"cl,omitempty"`
 	TopDomains       []HourlyDomainStat            `json:"td,omitempty"`
 	Countries        CountryStats                  `json:"geo,omitempty"`
+	Classes          ClassStats                    `json:"cls,omitempty"`
+	// Complete per-rule and per-exit sums. Hours archived before these existed
+	// have neither, and are ranked from their top domains and devices.
+	Rules   map[string]*RuleBucketStat  `json:"rul,omitempty"`
+	Proxies map[string]*ProxyBucketStat `json:"prx,omitempty"`
 }
 
 func (tc *Collector) HourlyDir() string {
@@ -242,15 +250,36 @@ func (tc *Collector) loadHourlyArchiveLocked() map[int64]bool {
 	return stored
 }
 
+func mergeHourlyDomains(dst map[string]*HourlyDomainStat, src map[string]*DomainBucketStat) {
+	for host, ds := range src {
+		mergeHourlyDomain(dst, HourlyDomainStat{Host: host, Down: ds.Down, Up: ds.Up, Conns: ds.Conns, Egress: ds.Egress, Rule: ds.Rule, IsProxy: ds.IsProxy, Mixed: ds.Mixed})
+	}
+}
+
+func mergeHourlyDomain(dst map[string]*HourlyDomainStat, d HourlyDomainStat) {
+	cur, ok := dst[d.Host]
+	if !ok {
+		dst[d.Host] = &d
+		return
+	}
+	cur.Down += d.Down
+	cur.Up += d.Up
+	cur.Conns += d.Conns
+	MergeRoute(&cur.Egress, &cur.IsProxy, &cur.Mixed, d.Egress, d.IsProxy, d.Mixed)
+}
+
 func buildHourlyRollup(hourUnix int64, buckets []*TrafficMinuteBucket) *HourlyTrafficRollup {
 	hr := &HourlyTrafficRollup{
 		HourUnix: hourUnix,
 		Clients:  make(map[string]HourlyClientRollup, 16),
+		Rules:    make(map[string]*RuleBucketStat, 32),
+		Proxies:  make(map[string]*ProxyBucketStat, 8),
 	}
 	globalDomains := make(map[string]*HourlyDomainStat, 64)
 
 	type clientAcc struct {
 		pd, pu, dd, du  uint64
+		od, ou          uint64
 		conns, tcp, udp uint32
 		truncated       bool
 		activeMins      uint8
@@ -271,17 +300,10 @@ func buildHourlyRollup(hourUnix int64, buckets []*TrafficMinuteBucket) *HourlyTr
 		hr.UDPConns += bk.UDPConns
 		hr.TCPConns += bk.TCPConns
 		hr.Countries.merge(bk.Countries)
-
-		for host, ds := range bk.Domains {
-			gd, ok := globalDomains[host]
-			if !ok {
-				gd = &HourlyDomainStat{Host: host, Egress: ds.Egress, Rule: ds.Rule, IsProxy: ds.IsProxy}
-				globalDomains[host] = gd
-			}
-			gd.Down += ds.Down
-			gd.Up += ds.Up
-			gd.Conns += ds.Conns
-		}
+		hr.Classes.merge(bk.Classes)
+		mergeRuleMap(hr.Rules, bk.Rules)
+		mergeProxyMap(hr.Proxies, bk.Proxies)
+		mergeHourlyDomains(globalDomains, bk.Domains)
 
 		for ck, cs := range bk.Clients {
 			ca, ok := cMap[ck]
@@ -296,11 +318,13 @@ func buildHourlyRollup(hourUnix int64, buckets []*TrafficMinuteBucket) *HourlyTr
 			ca.pu += cs.ProxyUp
 			ca.dd += cs.DirectDown
 			ca.du += cs.DirectUp
+			ca.od += cs.OtherDown
+			ca.ou += cs.OtherUp
 			ca.conns += cs.Conns
 			ca.tcp += cs.TCPConns
 			ca.udp += cs.UDPConns
 			ca.truncated = ca.truncated || cs.DomainsTruncated
-			if cs.ProxyDown+cs.ProxyUp+cs.DirectDown+cs.DirectUp > 0 {
+			if down, up := cs.Bytes(); down+up > 0 {
 				ca.activeMins++
 			}
 		}
@@ -313,16 +337,7 @@ func buildHourlyRollup(hourUnix int64, buckets []*TrafficMinuteBucket) *HourlyTr
 				}
 				cMap[ck] = ca
 			}
-			for host, ds := range dm {
-				cd, ok := ca.domains[host]
-				if !ok {
-					cd = &HourlyDomainStat{Host: host, Egress: ds.Egress, Rule: ds.Rule, IsProxy: ds.IsProxy}
-					ca.domains[host] = cd
-				}
-				cd.Down += ds.Down
-				cd.Up += ds.Up
-				cd.Conns += ds.Conns
-			}
+			mergeHourlyDomains(ca.domains, dm)
 		}
 		for ck, pm := range bk.ClientProxies {
 			ca, ok := cMap[ck]
@@ -363,6 +378,8 @@ func buildHourlyRollup(hourUnix int64, buckets []*TrafficMinuteBucket) *HourlyTr
 			ProxyUp:       ca.pu,
 			DirectDown:    ca.dd,
 			DirectUp:      ca.du,
+			OtherDown:     ca.od,
+			OtherUp:       ca.ou,
 			Conns:         ca.conns,
 			ActiveMinutes: ca.activeMins,
 			TopDomains:    topN(ca.domains, 24),

@@ -31,6 +31,7 @@ const sources = walk("src", (name) => /\.tsx?$/.test(name)).filter((f) => !f.sta
 const MATCHERS = new Set(["includes", "startsWith", "endsWith", "indexOf", "match", "test", "split"]);
 const DATA_LITERALS = {
   "src/data/ouiDatabase.ts": /./,
+  "src/engine/normalize/mergeTelemetry.ts": /^(?:内核直连|来源未确定)$/,
   "src/features/proxy/ProxyHelpers.ts": /^直连$/,
   "src/features/policy/zoneRuleText.ts": /^限制$/,
   "src/features/settings/LanguageSetting.tsx": /^(?:中文|日本語)$/,
@@ -193,7 +194,7 @@ test("I18N06: language choice, plurals and agent messages", () => {
     assert.equal(trServer("客厅，未知的话"), "客厅，未知的话");
     // Names and paths are data. Translating them would break lookups and writes.
     const payload = { label: "客厅灯", name: "代理", alias: "无线", path: "/防火墙", entries: [{ name: "出口" }], error: "密码错误", rule: "GatewayDirect (内核直连)", evidence: ["该设备查询 3 次，最近 12:00"] };
-    assert.deepEqual(localizePayload(payload), { ...payload, error: "Wrong password", rule: "GatewayDirect (kernel direct)", evidence: ["This device: 3 queries, last 12:00"] });
+    assert.deepEqual(localizePayload(payload), { ...payload, error: "Wrong password", rule: "GatewayDirect (bypassed OpenClash)", evidence: ["This device: 3 queries, last 12:00"] });
   } finally {
     activateLang("zh");
   }
@@ -232,6 +233,33 @@ test("I18N10: Vietnamese texts render without Chinese left over", () => {
     assert.doesNotMatch(out.rule, HAN);
   } finally {
     activateLang("zh");
+  }
+});
+
+test("I18N12: kernel-direct flows show a translated label in every language", async () => {
+  const { createLiveBaseSnapshot, mergeLiveTelemetry } = await import("../src/engine/liveAdapter.ts");
+  const flow = { id: "gw:1", source: "gateway", sourceIp: "192.0.2.10", host: "example.com", port: 443, network: "TCP", rule: "GatewayDirect", rulePayload: "内核直连", egress: "DIRECT", downloadMb: 1, uploadMb: 1 };
+  const unknown = { ...flow, id: "gw:2", network: "UDP", rule: "Undetermined", rulePayload: "来源未确定", egress: "UNKNOWN" };
+  const own = { ...flow, id: "m:1", source: "mihomo", rule: "RuleSet", rulePayload: "国内直连" };
+  const labels = (localize) => {
+    const live = { timestamp: 1000, system: {}, ports: [], clients: [], mihomo: { online: true, flows: [flow, unknown, own] } };
+    return mergeLiveTelemetry(createLiveBaseSnapshot(), localize(live)).flows.map((f) => f.ruleMatched);
+  };
+  for (const [lang, dict, server, label, unsourced] of [
+    ["zh", {}, null, "绕过 OpenClash（内核转发）", "来源未确定"],
+    ["en", EN, SERVER_EN, "Bypassed OpenClash (kernel forwarded)", "Undetermined source"],
+    ["vi", VI, SERVER_VI, "Không qua OpenClash (kernel chuyển tiếp)", "Chưa xác định nguồn"],
+    ["ja", JA, SERVER_JA, "OpenClash を迂回 (カーネル転送)", "発生元未確定"],
+  ]) {
+    activateLang(lang, dict, server && createServerTranslator(server));
+    try {
+      // Both as the agent sends it and after the HTTP layer has localized it.
+      for (const localize of [(live) => live, localizePayload]) {
+        assert.deepEqual(labels(localize), [`GatewayDirect(${label})`, `Undetermined(${unsourced})`, "RuleSet(国内直连)"], lang);
+      }
+    } finally {
+      activateLang("zh");
+    }
   }
 });
 

@@ -1,6 +1,7 @@
 package traffic
 
 import (
+	"context"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -41,6 +42,29 @@ func TestCountryDBPaths(t *testing.T) {
 	site.CountryDB = " /data/country.mmdb "
 	if got := tc.countryDBPaths(); !slices.Equal(got, append([]string{"/data/country.mmdb"}, packaged...)) {
 		t.Fatalf("paths = %v, want the configured file first", got)
+	}
+}
+
+// The data directory of an /opt install plays no part in finding the database.
+func TestWatchCountryDBUsesSiteConfig(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "geo", "country.mmdb")
+	dataDir := filepath.Join(root, "opt", "homelab-os", "data")
+	for _, dir := range []string{filepath.Dir(path), dataDir} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeCountryDB(t, path, "JP")
+	site := config.Default()
+	site.CountryDB = path
+	tc := NewCollectorWithMode(dataDir, true)
+	tc.Attach(func() *config.SiteConfig { return site }, nil, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel() // one pass
+	tc.WatchCountryDB(ctx)
+	if got := tc.countries.Load().lookupISO(netip.MustParseAddr("8.8.8.8")); got != "JP" {
+		t.Fatalf("country = %q, want JP from the configured database", got)
 	}
 }
 

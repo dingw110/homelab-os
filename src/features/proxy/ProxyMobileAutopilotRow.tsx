@@ -1,3 +1,4 @@
+import { useTelemetrySlice } from "../../store/telemetryStore";
 import { tr } from "../../i18n/index.ts";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import {
@@ -32,6 +33,7 @@ const MODE_OPTIONS: Array<{ id: AutopilotSnapshot["mode"]; label: string }> = [
  */
 export function ProxyMobileAutopilotRow() {
   const [data, setData] = useState<AutopilotSnapshot | null>(null);
+  const readOnly = useTelemetrySlice((s) => s.snap.proxyReadOnly);
   const [busy, setBusy] = useState(false);
   useDeferPageUpdate(busy);
   const [expanded, setExpanded] = useState(false);
@@ -80,7 +82,7 @@ export function ProxyMobileAutopilotRow() {
   }, [fetchStatus, liveRefresh]);
 
   const runMutation = async (url: string, body: Record<string, unknown>, failPrefix: string) => {
-    if (busy) return;
+    if (readOnly || busy) return;
     mutatingRef.current = true;
     pollAbortRef.current?.abort();
     setBusy(true);
@@ -99,7 +101,7 @@ export function ProxyMobileAutopilotRow() {
   };
 
   const triggerProbe = async () => {
-    if (busy) return;
+    if (readOnly || busy) return;
     setBusy(true);
     setActionErr("");
     try {
@@ -192,7 +194,7 @@ export function ProxyMobileAutopilotRow() {
       {expanded && (
         <div className="flex flex-col gap-3 border-t border-[var(--u5-hairline)] bg-[var(--u5-subtle)]/35 px-4 py-3">
           <div className="flex items-center justify-between gap-2">
-            <div className={busy ? "pointer-events-none opacity-60" : ""}>
+            <div inert={readOnly} className={busy ? "pointer-events-none opacity-60" : ""}>
               <CapsuleSeg<AutopilotSnapshot["mode"]>
                 className="[&>button]:!px-3"
                 value={data.mode}
@@ -202,7 +204,7 @@ export function ProxyMobileAutopilotRow() {
             </div>
             <button
               type="button"
-              disabled={busy || data.probing}
+              disabled={readOnly || busy || data.probing}
               onClick={() => void triggerProbe()}
               title={probeSummaryTitle}
               className="u5-btn u5-btn-secondary shrink-0"
@@ -222,7 +224,7 @@ export function ProxyMobileAutopilotRow() {
             lanes={data.lanes}
             mode={data.mode}
             variant="flat"
-            busy={busy}
+            busy={readOnly || busy}
             onToggleLock={toggleLock}
           />
           <AutopilotHostsGrid hosts={data.hosts} variant="flat" />

@@ -141,7 +141,7 @@ export function ClientDetailLogsPanel({
     const id = client.id;
     return flows
       .filter((f) => (ip && f.clientIp === ip) || f.clientId === id)
-      .sort((a, b) => b.rateMbps - a.rateMbps || b.totalMb - a.totalMb);
+      .sort((a, b) => b.rateMbps - a.rateMbps || (b.totalBytes ?? 0) - (a.totalBytes ?? 0));
   }, [flows, client.ip, client.id]);
 
   if (tab === "timeline") {

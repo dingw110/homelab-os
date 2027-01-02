@@ -126,6 +126,8 @@ func BuildHourlyRollupsFromRows(hcRows []store.ClientTrafficRow, hfRows []store.
 			cr.ProxyUp += r.ProxyUp
 			cr.DirectDown += r.DirectDown
 			cr.DirectUp += r.DirectUp
+			cr.OtherDown += r.OtherDown
+			cr.OtherUp += r.OtherUp
 			cr.Conns += r.Conns
 			cr.TCPConns += r.TCPConns
 			cr.UDPConns += r.UDPConns
@@ -160,12 +162,10 @@ func accumulateHourlyFlowRow(
 		}
 		ds := dm[f.Domain]
 		if ds == nil {
-			ds = &traffic.HourlyDomainStat{Host: f.Domain, Egress: f.Proxy, Rule: f.Rule, IsProxy: f.IsProxy}
+			ds = &traffic.HourlyDomainStat{Host: f.Domain, Rule: f.Rule}
 			dm[f.Domain] = ds
 		}
-		ds.Down += f.DownBytes
-		ds.Up += f.UpBytes
-		ds.Conns += f.Conns
+		addHourlyFlow(ds, f)
 
 		if ck != "" {
 			cdByH := clientDom[f.Ts]
@@ -180,12 +180,10 @@ func accumulateHourlyFlowRow(
 			}
 			cds := cd[f.Domain]
 			if cds == nil {
-				cds = &traffic.HourlyDomainStat{Host: f.Domain, Egress: f.Proxy, Rule: f.Rule, IsProxy: f.IsProxy}
+				cds = &traffic.HourlyDomainStat{Host: f.Domain, Rule: f.Rule}
 				cd[f.Domain] = cds
 			}
-			cds.Down += f.DownBytes
-			cds.Up += f.UpBytes
-			cds.Conns += f.Conns
+			addHourlyFlow(cds, f)
 		}
 	}
 	if ck != "" && f.Proxy != "" {
@@ -205,6 +203,13 @@ func accumulateHourlyFlowRow(
 		ps.Conns += f.Conns
 		cp[f.Proxy] = ps
 	}
+}
+
+func addHourlyFlow(ds *traffic.HourlyDomainStat, f store.TrafficFlowRow) {
+	ds.Down += f.DownBytes
+	ds.Up += f.UpBytes
+	ds.Conns += f.Conns
+	traffic.MergeRoute(&ds.Egress, &ds.IsProxy, &ds.Mixed, f.Proxy, f.IsProxy, f.Mixed)
 }
 
 func finalizeHourlyRollups(
@@ -260,11 +265,15 @@ func LoadHourlyRollups(ctx context.Context, db *store.Store, startTs, endTs int6
 	if db == nil {
 		return nil, nil
 	}
-	hcRows, hfRows, _, err := db.LoadTrafficSeriesRange(ctx, store.GranularityHour, startTs, endTs)
+	hcRows, hfRows, countries, err := db.LoadTrafficSeriesRange(ctx, store.GranularityHour, startTs, endTs)
 	if err != nil {
 		return nil, err
 	}
-	return BuildHourlyRollupsFromRows(hcRows, hfRows), nil
+	dims, err := db.LoadTrafficDims(ctx, store.GranularityHour, startTs, endTs)
+	if err != nil {
+		return nil, err
+	}
+	return addNetworkSums(BuildHourlyRollupsFromRows(hcRows, hfRows), countries, dims), nil
 }
 
 // Hydrate merges recent hot traffic (24h sealed minutes + hot ~3d hourly rollups)
@@ -292,6 +301,11 @@ func hydrateMinuteBuckets(qCtx context.Context, h Host, now time.Time) {
 	cRows, fRows, gRows, err := h.DB.LoadTrafficSeries(qCtx, store.GranularityMinute, since24h)
 	if err != nil {
 		log.Printf("sqlite hydrate 24h minutes: %v", err)
+		return
+	}
+	dims, err := h.DB.LoadTrafficDims(qCtx, store.GranularityMinute, since24h, 0)
+	if err != nil {
+		log.Printf("sqlite hydrate 24h route sums: %v", err)
 		return
 	}
 	byMin := make(map[int64]*traffic.TrafficMinuteBucket, 1440)
@@ -326,6 +340,8 @@ func hydrateMinuteBuckets(qCtx context.Context, h Host, now time.Time) {
 			st.ProxyUp += r.ProxyUp
 			st.DirectDown += r.DirectDown
 			st.DirectUp += r.DirectUp
+			st.OtherDown += r.OtherDown
+			st.OtherUp += r.OtherUp
 			st.Conns += r.Conns
 			st.TCPConns += r.TCPConns
 			st.UDPConns += r.UDPConns
@@ -335,20 +351,12 @@ func hydrateMinuteBuckets(qCtx context.Context, h Host, now time.Time) {
 		mergeFlowRowIntoMinuteBucket(getBk(f.Ts), f)
 	}
 	for _, g := range gRows {
-		if g.Country == "" {
-			continue
-		}
-		bk := getBk(g.Ts)
-		if bk.Countries == nil {
-			bk.Countries = make(map[string]traffic.CountryStat, 8)
-		}
-		cs := bk.Countries[g.Country]
-		cs.Direct += g.DirectBytes
-		cs.Proxy += g.ProxyBytes
-		cs.Down += g.DownBytes
-		cs.Up += g.UpBytes
-		cs.Conns += uint64(g.Conns)
-		bk.Countries[g.Country] = cs
+		addCountryRow(&getBk(g.Ts).Countries, g)
+	}
+	for ts, s := range groupDims(dims) {
+		bk := getBk(ts)
+		bk.Classes, bk.Rules, bk.Proxies = s.classes, s.rules, s.proxies
+		bk.RestoreClassTotals()
 	}
 	h.Traffic.Mu.Lock()
 	if h.Traffic.BeforeLocked != nil {
@@ -373,20 +381,24 @@ func hydrateMinuteBuckets(qCtx context.Context, h Host, now time.Time) {
 }
 
 func mergeFlowRowIntoMinuteBucket(bk *traffic.TrafficMinuteBucket, f store.TrafficFlowRow) {
-	if f.Domain != "" && f.Domain != "(other)" {
-		ds := bk.Domains[f.Domain]
+	addDomain := func(m map[string]*traffic.DomainBucketStat) {
+		ds := m[f.Domain]
 		if ds == nil {
-			ds = &traffic.DomainBucketStat{Egress: f.Proxy, Rule: f.Rule, IsProxy: f.IsProxy}
-			bk.Domains[f.Domain] = ds
+			ds = &traffic.DomainBucketStat{Rule: f.Rule}
+			m[f.Domain] = ds
 		}
 		ds.Down += f.DownBytes
 		ds.Up += f.UpBytes
 		ds.Conns += f.Conns
+		traffic.MergeRoute(&ds.Egress, &ds.IsProxy, &ds.Mixed, f.Proxy, f.IsProxy, f.Mixed)
+	}
+	if f.Domain != "" && f.Domain != "(other)" {
+		addDomain(bk.Domains)
 	}
 	if f.Proxy != "" {
 		ps := bk.Proxies[f.Proxy]
 		if ps == nil {
-			ps = &traffic.ProxyBucketStat{IsProxy: f.IsProxy}
+			ps = &traffic.ProxyBucketStat{IsProxy: traffic.IsProxyEgress(f.Proxy)}
 			bk.Proxies[f.Proxy] = ps
 		}
 		ps.Down += f.DownBytes
@@ -396,12 +408,13 @@ func mergeFlowRowIntoMinuteBucket(bk *traffic.TrafficMinuteBucket, f store.Traff
 	if f.Rule != "" {
 		rs := bk.Rules[f.Rule]
 		if rs == nil {
-			rs = &traffic.RuleBucketStat{Egress: f.Proxy, IsProxy: f.IsProxy}
+			rs = &traffic.RuleBucketStat{}
 			bk.Rules[f.Rule] = rs
 		}
 		rs.Down += f.DownBytes
 		rs.Up += f.UpBytes
 		rs.Conns += f.Conns
+		traffic.MergeRoute(&rs.Egress, &rs.IsProxy, &rs.Mixed, f.Proxy, f.IsProxy, f.Mixed)
 	}
 	clientKey := f.ClientIP
 	if clientKey == "" {
@@ -413,14 +426,7 @@ func mergeFlowRowIntoMinuteBucket(bk *traffic.TrafficMinuteBucket, f store.Traff
 			cd = make(map[string]*traffic.DomainBucketStat)
 			bk.ClientDomains[clientKey] = cd
 		}
-		ds := cd[f.Domain]
-		if ds == nil {
-			ds = &traffic.DomainBucketStat{Egress: f.Proxy, Rule: f.Rule, IsProxy: f.IsProxy}
-			cd[f.Domain] = ds
-		}
-		ds.Down += f.DownBytes
-		ds.Up += f.UpBytes
-		ds.Conns += f.Conns
+		addDomain(cd)
 	}
 	if f.Proxy != "" && f.Domain != "" && f.Domain != "(other)" {
 		pd := bk.ProxyDomains[f.Proxy]
@@ -428,14 +434,7 @@ func mergeFlowRowIntoMinuteBucket(bk *traffic.TrafficMinuteBucket, f store.Traff
 			pd = make(map[string]*traffic.DomainBucketStat)
 			bk.ProxyDomains[f.Proxy] = pd
 		}
-		ds := pd[f.Domain]
-		if ds == nil {
-			ds = &traffic.DomainBucketStat{Egress: f.Proxy, Rule: f.Rule, IsProxy: f.IsProxy}
-			pd[f.Domain] = ds
-		}
-		ds.Down += f.DownBytes
-		ds.Up += f.UpBytes
-		ds.Conns += f.Conns
+		addDomain(pd)
 	}
 }
 

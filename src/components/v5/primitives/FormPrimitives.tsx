@@ -58,10 +58,11 @@ const MODE_LABELS: Record<MihomoMode, { name: string; desc: string; risk?: strin
 };
 
 /** Safe Proxy Mode Selector (Prevents Accidental 1-Tap Switch to Global / Direct!) */
-export function SafeModePicker({ mode, onConfirmMode, compact = false }: { mode: MihomoMode; onConfirmMode: (next: MihomoMode) => void; compact?: boolean }) {
+export function SafeModePicker({ readOnly, mode, onConfirmMode, compact = false }: { readOnly: boolean; mode: MihomoMode; onConfirmMode: (next: MihomoMode) => void; compact?: boolean }) {
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState<MihomoMode | null>(null);
   const currentLabel = MODE_LABELS[mode]?.name ?? tr("智能分流");
+  if (readOnly) return <span className="text-[length:var(--u5-fs-sm)]">{tr("{0}（只读）", currentLabel)}</span>;
 
   return (
     <>

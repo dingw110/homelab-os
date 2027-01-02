@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"homelab-agent/internal/config"
 	"homelab-agent/internal/drive"
 	"homelab-agent/internal/model"
 )
@@ -20,13 +21,25 @@ func TestWANPrefixAndFreshness(t *testing.T) {
   "ipv6-address":[{"address":"2001:db8:2::1","mask":64}],
   "ipv6-prefix":[{"address":"2001:db8::","mask":60,"preferred":0},{"address":"fd20:1::","mask":64},{"address":"2001:db8:1:2f::","mask":60}]}
  ]}`
-	e := ParseWANAssignment([]byte(raw), "boot/20")
+	e := ParseWANAssignment([]byte(raw), "boot/20", nil)
 	if e.IP != "203.0.113.1" || e.Prefix != "2001:db8:1:20::/60" {
 		t.Fatal(e)
 	}
+	site := &config.SiteConfig{WANInterface: "USB", WAN6Interface: "USB6"}
+	custom := strings.NewReplacer(`"wan"`, `"USB"`, `"wan6"`, `"USB6"`).Replace(raw)
+	if got := ParseWANAssignment([]byte(custom), "boot/20", site); got.IP != e.IP || got.Prefix != e.Prefix {
+		t.Fatal(got)
+	}
+	site.WAN6Interface = "other"
+	if ParseWANAssignment([]byte(custom), "boot/20", site).Prefix != "" {
+		t.Fatal("accepted unrelated delegation")
+	}
+	if ParseWANAssignment([]byte(strings.Replace(raw, "wan6", "wan_6", 1)), "boot/20", nil).Prefix != e.Prefix {
+		t.Fatal("missing alternate default")
+	}
 	invalid := strings.Replace(raw, "2f::", "2f::", 1)
 	invalid = strings.Replace(invalid, `"mask":60}]`, `"valid":0,"mask":60}]`, 1)
-	if ParseWANAssignment([]byte(invalid), "x").Prefix != "" || ParseWANAssignment([]byte(raw), "").IP != "" {
+	if ParseWANAssignment([]byte(invalid), "x", nil).Prefix != "" || ParseWANAssignment([]byte(raw), "", nil).IP != "" {
 		t.Error("invalid delegation")
 	}
 	now := time.Now()
@@ -261,5 +274,47 @@ func TestWANCheckpointRecoversPartialCommit(t *testing.T) {
 		if err != nil || !os.SameFile(stat, stat2) {
 			t.Fatal("unchanged observations rewrote checkpoint")
 		}
+	}
+}
+
+func TestModemRedial(t *testing.T) {
+	for _, proto := range []string{"qmi", "mbim", "modemmanager", "dhcp", "static"} {
+		j := WANJournal{Dir: t.TempDir()}
+		now := time.Now()
+		for i, session := range []string{"a", "b"} {
+			s, err := j.Observe(now.Add(time.Duration(i)*time.Minute), WANAssignment{Session: session, Protocol: proto, IP: "example"})
+			if err != nil || s == nil || (s.Redials == 1) != (i == 1 && proto != "dhcp" && proto != "static") {
+				t.Fatal(proto, s, err)
+			}
+		}
+	}
+}
+
+func TestWAN6InterfacePrecedence(t *testing.T) {
+	const (
+		modem = `{"interface":"USB","l3_device":"usb0","up":true,"ipv4-address":[{"address":"203.0.113.1"}]}`
+		v6    = `{"interface":"USBv6","l3_device":"usb0","up":true,"ipv6-prefix":[{"address":"2001:db8:1::","mask":64}]}`
+		alt   = `{"interface":"USB_6","l3_device":"usb0","up":true,"ipv6-prefix":[{"address":"2001:db8:2::","mask":64}]}`
+		six   = `{"interface":"USB6","l3_device":"usb0","up":true,"ipv6-prefix":[{"address":"2001:db8:3::","mask":64}]}`
+	)
+	for _, tc := range []struct {
+		name, explicit string
+		interfaces     []string
+		want           string
+	}{
+		{"auto v6", "", []string{v6}, "2001:db8:1::/64"},
+		{"underscore before v6", "", []string{v6, alt}, "2001:db8:2::/64"},
+		{"six first", "", []string{six, alt, v6}, "2001:db8:3::/64"},
+		{"six last", "", []string{v6, alt, six}, "2001:db8:3::/64"},
+		{"explicit", "USBv6", []string{six, alt, v6}, "2001:db8:1::/64"},
+		{"explicit missing", "USBv6", []string{six, alt}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := `{"interface":[` + modem + "," + strings.Join(tc.interfaces, ",") + `]}`
+			site := &config.SiteConfig{WANInterface: "USB", WAN6Interface: tc.explicit}
+			if got := ParseWANAssignment([]byte(raw), "boot/20", site).Prefix; got != tc.want {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
 	}
 }

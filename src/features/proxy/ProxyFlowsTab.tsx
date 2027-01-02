@@ -1,3 +1,5 @@
+import { fmtBytes } from "../../lib/format";
+import { FLOW_TONE, ROUTE_BADGE } from "../../lib/routeTone";
 import { tr } from "../../i18n/index.ts";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -55,9 +57,7 @@ export function TargetLabel({ text, compact = false }: { text: string; compact?:
 }
 
 function egressBadgeClass(action: LiveFlow["action"]): string {
-  if (action === "proxy") return "u5-badge whitespace-nowrap rounded-[var(--u5-r-xs)] px-2 py-0.5 text-[length:var(--u5-fs-xs)] font-medium bg-[var(--u5-blue-soft)] text-[var(--u5-blue)]";
-  if (action === "block") return "u5-badge whitespace-nowrap rounded-[var(--u5-r-xs)] px-2 py-0.5 text-[length:var(--u5-fs-xs)] font-medium bg-[var(--u5-bad-soft)] text-[var(--u5-bad)]";
-  return "u5-badge whitespace-nowrap rounded-[var(--u5-r-xs)] px-2 py-0.5 text-[length:var(--u5-fs-xs)] font-medium bg-[var(--u5-ok-soft)] text-[var(--u5-ok)]";
+  return `u5-badge whitespace-nowrap rounded-[var(--u5-r-xs)] px-2 py-0.5 text-[length:var(--u5-fs-xs)] font-medium ${ROUTE_BADGE[FLOW_TONE[action]]}`;
 }
 
 function FlowDetailModal({
@@ -71,7 +71,7 @@ function FlowDetailModal({
   selectedFlowClosed: boolean;
   flowsStale: boolean;
   onClose: () => void;
-  onTerminateFlow: (id: string) => Promise<void>;
+  onTerminateFlow?: (id: string) => Promise<void>;
 }) {
   const modalClient = selectedFlow ? resolveFlowClientDisplay(selectedFlow.clientName, selectedFlow.clientIp) : null;
   const modalSubtitle = selectedFlow && modalClient
@@ -108,14 +108,12 @@ function FlowDetailModal({
               </div>
               <div className="u5-tile-soft p-3">
                 <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("出口节点")}</div>
-                <div className="mt-1 font-medium text-[var(--u5-blue)]">{selectedFlow.egress}</div>
+                <div className="mt-1 font-medium text-[var(--u5-blue)]">{selectedFlow.chain || selectedFlow.egress}</div>
               </div>
               <div className="u5-tile-soft p-3">
                 <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">{tr("累计流量")}</div>
                 <div className="u5-mono mt-1 font-medium text-[var(--u5-ink)]">
-                  {selectedFlow.totalMb >= 1024
-                    ? `${(selectedFlow.totalMb / 1024).toFixed(2)} GB`
-                    : `${selectedFlow.totalMb.toFixed(2)} MB`}
+                  {fmtBytes(selectedFlow.totalBytes)}
                 </div>
               </div>
               <div className="u5-tile-soft p-3">
@@ -129,7 +127,7 @@ function FlowDetailModal({
                 </div>
               </div>
             </div>
-            {canCloseFlow(selectedFlow) && (
+            {onTerminateFlow && canCloseFlow(selectedFlow) && (
               <div className="flex justify-end pt-1">
                 <button
                   type="button"
@@ -159,7 +157,7 @@ interface ProxyFlowsTabProps {
   flowQuery: string;
   onFlowQueryChange: (q: string) => void;
   onSubTabChange: (tab: ProxySubTab) => void;
-  onTerminateFlow: (id: string) => Promise<void>;
+  onTerminateFlow?: (id: string) => Promise<void>;
 }
 
 export function ProxyFlowsTab({
@@ -170,6 +168,7 @@ export function ProxyFlowsTab({
   onSubTabChange,
   onTerminateFlow,
 }: ProxyFlowsTabProps) {
+  const [source, setSource] = useState<FlowSource>("all");
   const [flowFilter, setFlowFilter] = useState<"all" | "proxy" | "allow" | "block">("all");
   const [selectedFlowId, setSelectedFlowId] = useState<string | null>(null);
   const [closedFallback, setClosedFallback] = useState<LiveFlow | null>(null);
@@ -219,14 +218,15 @@ export function ProxyFlowsTab({
   const filteredFlows = useMemo(() => {
     const q = flowQuery.trim().toLowerCase();
     return snap.flows.filter((f) => {
+      if (source !== "all" && flowSource(f) !== source) return false;
       if (flowFilter !== "all" && f.action !== flowFilter) return false;
       if (q) {
-        const hay = `${f.clientName} ${f.clientIp} ${f.destination} ${f.ruleMatched} ${f.egress} ${f.protocol}`.toLowerCase();
+        const hay = `${f.clientName} ${f.clientIp} ${f.destination} ${f.ruleMatched} ${f.egress} ${f.chain ?? ""} ${f.protocol}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [snap.flows, flowQuery, flowFilter]);
+  }, [snap.flows, flowQuery, flowFilter, source]);
 
   const clientIndex = useMemo(() => {
     const byId = new Map<string, GlyphKind>();
@@ -275,6 +275,8 @@ export function ProxyFlowsTab({
         </div>
       )}
 
+      <FlowTotals snap={snap} />
+      <FlowSourceFilter compact={compact} core={snap.mihomo} count={filteredFlows.length} source={source} onChange={setSource} />
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         {compact ? (
           <div className="grid w-full max-sm:grid-cols-4 border-b border-[var(--u5-hairline)]" role="tablist" aria-label={tr("连接路由筛选")}>
@@ -381,7 +383,7 @@ export function ProxyFlowsTab({
                     <div className="flex flex-col items-end gap-1">
                       <span className={egressBadgeClass(f.action)}>{f.egress}</span>
                       <span className="u5-mono text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)]">
-                        {f.totalMb >= 1024 ? `${(f.totalMb / 1024).toFixed(2)} GB` : `${f.totalMb.toFixed(1)} MB`}
+                        {fmtBytes(f.totalBytes)}
                       </span>
                     </div>
                     <ChevronRight size={14} className="shrink-0 text-[var(--u5-ink-3)]" />
@@ -467,13 +469,13 @@ export function ProxyFlowsTab({
                         <span className={egressBadgeClass(f.action)}>{f.egress}</span>
                       </td>
                       <td className="u5-mono whitespace-nowrap text-right">
-                        <div>{f.totalMb >= 1024 ? `${(f.totalMb / 1024).toFixed(2)} GB` : `${f.totalMb.toFixed(1)} MB`}</div>
+                        <div>{fmtBytes(f.totalBytes)}</div>
                         {f.rateMbps >= 0.05 && (
                           <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-blue)]">{fmtCompactRate(f.rateMbps)}</div>
                         )}
                       </td>
                       <td className="text-right">
-                        {canCloseFlow(f) && (
+                        {onTerminateFlow && canCloseFlow(f) && (
                           <button
                             type="button"
                             disabled={flowsStale}
@@ -504,6 +506,57 @@ export function ProxyFlowsTab({
         onClose={closeFlowModal}
         onTerminateFlow={onTerminateFlow}
       />
+    </div>
+  );
+}
+
+type FlowSource = "all" | "mihomo" | "gateway" | "unsourced";
+
+/** A kernel flow that may still belong to OpenClash is not listed as bypassing it. */
+function flowSource(f: LiveFlow): FlowSource | undefined {
+  return f.source === "gateway" && f.action === "unknown" ? "unsourced" : f.source;
+}
+
+function FlowSourceFilter({ compact, core, count, source, onChange }: {
+  compact: boolean;
+  core: NetworkSnapshot["mihomo"];
+  count: number;
+  source: FlowSource;
+  onChange: (next: FlowSource) => void;
+}) {
+  const { activeConnections: total, mihomoConnections: mihomo, undeterminedConnections: unsourced = 0 } = core;
+  const bypassed = total != null && mihomo != null ? Math.max(0, total - mihomo - unsourced) : "—";
+  const options: { id: FlowSource; label: string }[] = [
+    { id: "all", label: tr("全部") },
+    { id: "mihomo", label: `mihomo ${mihomo ?? "—"}` },
+    { id: "gateway", label: tr("绕过 OpenClash {0}", bypassed) },
+  ];
+  if (unsourced > 0 || source === "unsourced") options.push({ id: "unsourced", label: tr("来源未确定 {0}", unsourced) });
+  const control = <CapsuleSeg value={source} onChange={onChange} options={options} />;
+  const summary = tr("显示 {0} / 共 {1}", count, total ?? "—");
+  if (compact) {
+    return (
+      <details className="text-xs">
+        <summary className="cursor-pointer py-2">
+          <span className="float-right">{summary}</span>
+          {tr("来源")} {options.find(option => option.id === source)?.label}
+        </summary>
+        {control}
+      </details>
+    );
+  }
+  return <div className="flex flex-wrap items-center justify-between gap-2 text-xs">{control}<span>{summary}</span></div>;
+}
+
+function FlowTotals({ snap }: { snap: NetworkSnapshot }) {
+  const { online, proxyBytes, directBytes, processBytes, core } = snap.mihomo;
+  if (!online) return null;
+  const active = proxyBytes != null && directBytes != null ? proxyBytes + directBytes : undefined;
+  return (
+    <div className="flex flex-wrap justify-between gap-2 text-xs tabular-nums">
+      <span>{core || "mihomo"}</span>
+      <span>{tr("活跃连接流量")} {fmtBytes(active)}</span>
+      <span>{tr("mihomo 启动以来")} {fmtBytes(processBytes)}</span>
     </div>
   );
 }

@@ -36,6 +36,7 @@ type ClientThroughputResponse struct {
 	PeakDownMbps   float64                 `json:"peakDownMbps"`
 	PeakUpMbps     float64                 `json:"peakUpMbps"`
 	Points         []ClientThroughputPoint `json:"points"`
+	HasData        bool                    `json:"hasData"`
 }
 
 type throughputWindowSpec struct {
@@ -50,6 +51,7 @@ type throughputWindowSpec struct {
 
 type throughputBucketAcc struct {
 	pd, pu, dd, du uint64
+	od, ou         uint64 // neither direct nor proxied
 	pkDown, pkUp   float64
 	conns          uint32
 }
@@ -92,7 +94,7 @@ func resolveThroughputWindow(window string, now time.Time) throughputWindowSpec 
 func (s *Store) loadThroughputBuckets(ctx context.Context, key string, spec throughputWindowSpec, loc *time.Location) (map[int64]*throughputBucketAcc, error) {
 	queryEnd := spec.endTs + int64(spec.stepSec)
 	rows, err := s.metrics.readDB.QueryContext(ctx, `
-		SELECT ts, proxy_down, proxy_up, direct_down, direct_up, peak_down_bps, peak_up_bps, conns
+		SELECT ts, proxy_down, proxy_up, direct_down, direct_up, other_down, other_up, peak_down_bps, peak_up_bps, conns
 		FROM client_traffic_series
 		WHERE client_key = ? AND granularity = ? AND ts >= ? AND ts < ?
 		ORDER BY ts ASC
@@ -105,11 +107,11 @@ func (s *Store) loadThroughputBuckets(ctx context.Context, key string, spec thro
 	buckets := make(map[int64]*throughputBucketAcc)
 	for rows.Next() {
 		var (
-			ts                 int64
-			pd, pu, dd, du, cn int64
-			pkD, pkU           float64
+			ts                         int64
+			pd, pu, dd, du, od, ou, cn int64
+			pkD, pkU                   float64
 		)
-		if err := rows.Scan(&ts, &pd, &pu, &dd, &du, &pkD, &pkU, &cn); err != nil {
+		if err := rows.Scan(&ts, &pd, &pu, &dd, &du, &od, &ou, &pkD, &pkU, &cn); err != nil {
 			return nil, err
 		}
 		var slot int64
@@ -134,6 +136,12 @@ func (s *Store) loadThroughputBuckets(ctx context.Context, key string, spec thro
 		}
 		if du > 0 {
 			a.du += uint64(du)
+		}
+		if od > 0 {
+			a.od += uint64(od)
+		}
+		if ou > 0 {
+			a.ou += uint64(ou)
 		}
 		if pkD > a.pkDown {
 			a.pkDown = pkD
@@ -167,8 +175,8 @@ func buildThroughputPoints(spec throughputWindowSpec, buckets map[int64]*through
 			Label: time.Unix(slot, 0).In(loc).Format(spec.labelFmt),
 		}
 		if a := buckets[slot]; a != nil {
-			pt.DownBytes = a.pd + a.dd
-			pt.UpBytes = a.pu + a.du
+			pt.DownBytes = a.pd + a.dd + a.od
+			pt.UpBytes = a.pu + a.du + a.ou
 			pt.ProxyBytes = a.pd + a.pu
 			pt.DirectBytes = a.dd + a.du
 			pt.Conns = a.conns
@@ -222,6 +230,7 @@ func (s *Store) QueryClientThroughput(ctx context.Context, mac, ip, window strin
 	if err != nil {
 		return resp, err
 	}
+	resp.HasData = len(buckets) > 0
 	resp.Points = buildThroughputPoints(spec, buckets, loc, &resp)
 	return resp, nil
 }
@@ -251,7 +260,7 @@ func (s *Store) QueryRecentClientSparklines(ctx context.Context, minutes int, no
 	startMin := endMin - int64(minutes-1)*60
 
 	rows, err := s.metrics.readDB.QueryContext(ctx, `
-		SELECT ts, client_key, proxy_down + direct_down, proxy_up + direct_up
+		SELECT ts, client_key, proxy_down + direct_down + other_down, proxy_up + direct_up + other_up
 		FROM client_traffic_series
 		WHERE granularity = 60 AND ts >= ? AND ts <= ?
 	`, startMin, endMin)

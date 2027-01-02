@@ -165,6 +165,7 @@ func (ms *mockMihomoServer) newTestAgent(t *testing.T) *Agent {
 	ctx, cancel := context.WithCancel(context.Background())
 	a := &Agent{
 		life: agentLifecycle{
+			site:       writableProxySite(),
 			cfg:        Config{DataDir: dir, MihomoURL: ms.srv.URL},
 			ctx:        ctx,
 			cancel:     cancel,

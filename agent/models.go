@@ -88,6 +88,7 @@ type apClientInfo struct {
 	Hostname      string
 	Online        bool
 	UptimeSec     int64
+	NoiseDbm      int
 	SignalDbm     int
 	SNR           int
 	LinkSpeedMbps int

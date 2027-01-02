@@ -10,6 +10,7 @@ import type {
   NetworkSwitch,
 } from "../../types/network.ts";
 import { resolveMacVendor } from "../../data/ouiDatabase.ts";
+import { uplinkName } from "../../lib/uplink.ts";
 import {
   cleanStr,
   defaultPortMeta,
@@ -284,17 +285,18 @@ export function normalizeClients(
                 : 72
         : undefined;
 
-    const resolvedUplinkLabel =
+    const localAP = uplinkNodeId === "local-ap";
+    const resolvedUplinkLabel = localAP ? tr("无线 AP") :
       uplinkNodeId === "router"
         ? tr("主路由有线")
         : uplinkNodeId
           ? apNameById.get(uplinkNodeId) ?? uplinkNodeId
           : undefined;
-    const rxMbps = finiteNum(c.rxMbps);
-    const txMbps = finiteNum(c.txMbps);
+    const rxMbps = localAP ? undefined : finiteNum(c.rxMbps);
+    const txMbps = localAP ? undefined : finiteNum(c.txMbps);
     const uptimeSec = finiteNum(c.uptimeSec);
     // Totals come from the AP. The gateway sends 0 for a wired device: not measured, not zero.
-    const apTotals = decoNodes.length === 0 && (c.band !== "wired" || Boolean(c.totalRxGb || c.totalTxGb));
+    const apTotals = !localAP && decoNodes.length === 0 && (c.band !== "wired" || Boolean(c.totalRxGb || c.totalTxGb));
 
     nextClients.push({
       id: mac.toLowerCase().replace(/:/g, "-"),
@@ -365,9 +367,9 @@ export function normalizePorts(
     if (!lp || typeof lp !== "object" || typeof lp.id !== "string") continue;
     const idTrim = lp.id.trim();
     if (!idTrim) continue;
-    const status = lp.status === "up-2.5g" || lp.status === "up-1g" || lp.status === "down" ? lp.status : "down";
+    const status = lp.status === "up-2.5g" || lp.status === "up-1g" || lp.status === "up" || lp.status === "down" ? lp.status : "down";
     const peerName = status !== "down" ? inferPortPeer(idTrim) : undefined;
-    const meta = defaultPortMeta(idTrim, peerName, wanOnline, lp.wan === true);
+    const meta = defaultPortMeta(idTrim, peerName, wanOnline, lp.wan === true ? uplinkName(live.system ?? {}) : undefined);
     const duplex = lp.duplex === "Full" || lp.duplex === "Half" ? lp.duplex : "--";
     const speedNum = finiteNum(lp.speedMbps);
     const crcNum = finiteNum(lp.crcErrors);

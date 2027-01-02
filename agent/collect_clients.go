@@ -1,14 +1,15 @@
 package main
 
 import (
+	"bytes"
 	"net"
 	"os"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
 	"homelab-agent/internal/config"
+	"homelab-agent/internal/gateway"
 	"homelab-agent/internal/store"
 )
 
@@ -46,16 +47,22 @@ func readStaticDHCPMACs() map[string]string {
 
 func (a *Agent) readClients(connsByIP map[string]int) []ClientTelemetry {
 	staticMACs := readStaticDHCPMACs()
-	apSnapshot := snapshotAPClients(a)
-
-	byMAC, hasDhcpLease := readDHCPLeases(staticMACs, apSnapshot, connsByIP)
+	info, _ := os.Stat("/tmp/dhcp.leases")
+	raw, _ := os.ReadFile("/tmp/dhcp.leases")
+	var modified time.Time
+	if info != nil {
+		modified = info.ModTime()
+	}
+	byMAC, hasDhcpLease, apSnapshot := a.wireless.readDHCPLeases(raw, time.Now(), modified, staticMACs, connsByIP)
 	neighReachable, neighFailed, ipClaims := mergeIPv4Neighbors(byMAC, staticMACs, apSnapshot, connsByIP, a.siteConfig())
+	v6 := readLANv6()
+	mergeLocalIdentities(byMAC, apSnapshot, v6, connsByIP, staticMACs, neighReachable)
 	nextIPConflicts := detectIPConflicts(byMAC, ipClaims)
 	bestByIP := selectBestClientsByIP(byMAC, apSnapshot, hasDhcpLease, neighReachable, neighFailed)
 
 	list, nextIPToName, nextIPToMac, nextMacToIPv4 := buildClientsAndIPv4Maps(a, byMAC, bestByIP, apSnapshot, neighReachable)
 	populateRouterLocalIPs(nextIPToName, a.siteConfig().RouterDisplayName())
-	applyIPv6NeighborsAndSwap(a, byMAC, nextIPToName, nextIPToMac, nextMacToIPv4, nextIPConflicts)
+	applyIPv6NeighborsAndSwap(a, byMAC, nextIPToName, nextIPToMac, nextMacToIPv4, nextIPConflicts, v6)
 
 	sort.Slice(list, func(i, j int) bool {
 		if list[i].Online != list[j].Online {
@@ -69,64 +76,81 @@ func (a *Agent) readClients(connsByIP map[string]int) []ClientTelemetry {
 	return list
 }
 
-func snapshotAPClients(a *Agent) map[string]apClientInfo {
-	a.wireless.mu.Lock()
-	defer a.wireless.mu.Unlock()
-	apSnapshot := make(map[string]apClientInfo, len(a.wireless.apClients))
-	for k, v := range a.wireless.apClients {
-		apSnapshot[k] = v
-	}
-	return apSnapshot
+type leaseStamp struct {
+	ip      string
+	expires int64
 }
 
-func readDHCPLeases(
-	staticMACs map[string]string,
-	apSnapshot map[string]apClientInfo,
-	connsByIP map[string]int,
-) (map[string]*ClientTelemetry, map[string]bool) {
+func (w *agentWirelessState) readDHCPLeases(raw []byte, now, modified time.Time, staticMACs map[string]string, connsByIP map[string]int) (map[string]*ClientTelemetry, map[string]bool, map[string]apClientInfo) {
 	byMAC := make(map[string]*ClientTelemetry)
 	hasDhcpLease := make(map[string]bool)
-	nowUnix := time.Now().Unix()
-
-	b, err := os.ReadFile("/tmp/dhcp.leases")
-	if err != nil {
-		return byMAC, hasDhcpLease
+	var stamps map[string]leaseStamp
+	if raw != nil {
+		stamps = make(map[string]leaseStamp)
 	}
-	for _, line := range strings.Split(string(b), "\n") {
-		f := strings.Fields(line)
-		if len(f) < 4 {
-			continue
-		}
-		exp, _ := strconv.ParseInt(f[0], 10, 64)
-		if exp > 0 && exp < nowUnix {
-			continue
-		}
-		mac := strings.ToUpper(f[1])
+	leases := parseLeaseRows(raw, now, stamps)
+
+	apSnapshot, renewed := w.snapshotAPClients(stamps, modified)
+	for _, lease := range leases {
+		mac := lease.MAC
 		hasDhcpLease[mac] = true
-		host := f[3]
-		if host == "*" || host == "" {
+		host := lease.Name
+		if host == "" {
 			if sn := staticMACs[mac]; sn != "" {
 				host = sn
 			} else if ap, ok := apSnapshot[mac]; ok && ap.Hostname != "" {
 				host = ap.Hostname
 			} else {
-				host = f[2]
+				host = lease.IP
 			}
 		}
 		_, isFixed := staticMACs[mac]
 		byMAC[mac] = &ClientTelemetry{
 			MAC:        mac,
-			IP:         f[2],
+			IP:         lease.IP,
 			Hostname:   host,
 			FixedIP:    isFixed,
-			Online:     connsByIP[f[2]] > 0, // Lease alone is identity; live evidence sets Online=true
+			Online:     renewed[mac] || connsByIP[lease.IP] > 0,
 			Interface:  "br-lan",
 			Band:       "wired",
 			UplinkNode: "router",
-			Conns:      connsByIP[f[2]],
+			Conns:      connsByIP[lease.IP],
 		}
 	}
-	return byMAC, hasDhcpLease
+	return byMAC, hasDhcpLease, apSnapshot
+}
+
+func (w *agentWirelessState) snapshotAPClients(stamps map[string]leaseStamp, modified time.Time) (map[string]apClientInfo, map[string]bool) {
+	w.radiosMu.Lock()
+	defer w.radiosMu.Unlock()
+	w.mu.Lock()
+	apSnapshot := make(map[string]apClientInfo, len(w.apClients))
+	for k, v := range w.apClients {
+		if v.UplinkNode != localAPNode || v.Online {
+			apSnapshot[k] = v
+		}
+	}
+	w.mu.Unlock()
+	cache := &w.local
+	if stamps != nil {
+		cache.leases = stamps
+	}
+	renewed := make(map[string]bool)
+	for mac, d := range cache.departed {
+		// dnsmasq records expiry, not issue time. A file rewrite alone
+		// isn't evidence of a new lease for this particular MAC.
+		if stamp, ok := stamps[mac]; ok && modified.After(d.at) && stamp != d.lease {
+			delete(cache.departed, mac)
+			renewed[mac] = true
+			continue
+		}
+		if !modified.After(d.at) && !modified.IsZero() && stamps != nil {
+			d.lease = stamps[mac]
+			cache.departed[mac] = d
+		}
+		apSnapshot[mac] = d.station
+	}
+	return apSnapshot, renewed
 }
 
 func addIPClaim(claims map[string]map[string]struct{}, ip, mac string) {
@@ -216,7 +240,7 @@ func mergeIPv4NeighborLines(
 		if isLANClientIP(ip, site) {
 			addIPClaim(ipClaims, ip, mac)
 		}
-		activeReach := state == "REACHABLE" || state == "DELAY" || state == "PROBE"
+		activeReach := liveNeighbor(state)
 		if activeReach {
 			neighReachable[mac] = true
 		}
@@ -228,7 +252,7 @@ func mergeIPv4NeighborLines(
 		} else if isLANClientIP(ip, site) {
 			ap, known := apSnapshot[mac]
 			next := leaselessNeighbor{ip: ip, conns: connsByIP[ip], rank: leaselessRank(activeReach, ap.Online, known, connsByIP[ip])}
-			if prev := leaseless[mac]; next.rank > 0 && next.betterThan(prev) {
+			if prev, found := leaseless[mac]; (next.rank > 0 || ap.UplinkNode == localAPNode) && (!found || next.betterThan(prev)) {
 				leaseless[mac] = next
 			}
 		}
@@ -246,7 +270,7 @@ func mergeIPv4NeighborLines(
 			IP:         n.ip,
 			Hostname:   host,
 			FixedIP:    isFixed,
-			Online:     true,
+			Online:     n.rank > 0,
 			Interface:  "br-lan",
 			Band:       "wired",
 			UplinkNode: "router",
@@ -286,7 +310,7 @@ func (n leaselessNeighbor) betterThan(o leaselessNeighbor) bool {
 	if n.conns != o.conns {
 		return n.conns > o.conns // a former address only has leftovers
 	}
-	return ipToUint32(n.ip) < ipToUint32(o.ip)
+	return bytes.Compare(net.ParseIP(n.ip), net.ParseIP(o.ip)) < 0
 }
 
 // detectIPConflicts records every IPv4 address claimed by more than one distinct MAC
@@ -371,7 +395,7 @@ func buildClientsAndIPv4Maps(
 	nextMacToIPv4 := make(map[string]string, len(byMAC))
 
 	for mac, c := range byMAC {
-		if bestByIP[c.IP] != mac {
+		if c.IP != "" && bestByIP[c.IP] != mac {
 			continue
 		}
 		c.Model = a.clients.clientModels[mac]
@@ -383,6 +407,7 @@ func buildClientsAndIPv4Maps(
 			c.Band = ap.Band
 			c.SSID = ap.SSID
 			c.SignalDbm = ap.SignalDbm
+			c.NoiseDbm = ap.NoiseDbm
 			c.SNR = ap.SNR
 			c.LinkSpeedMbps = ap.LinkSpeedMbps
 			c.RxMbps = ap.RxMbps
@@ -416,7 +441,9 @@ func buildClientsAndIPv4Maps(
 				nextIPToName[c.IP] = c.Hostname
 			}
 			nextIPToMac[c.IP] = mac
-			nextMacToIPv4[mac] = c.IP
+			if net.ParseIP(c.IP).To4() != nil {
+				nextMacToIPv4[mac] = c.IP
+			}
 		}
 		if sp, ok := a.clients.clientSparklines[store.CanonicalClientKey(mac, c.IP)]; ok {
 			c.HistoryRx = sp.Rx
@@ -442,58 +469,29 @@ func populateRouterLocalIPs(nextIPToName map[string]string, routerLabel string) 
 	nextIPToName["router"] = routerLabel
 }
 
-// applyIPv6NeighborsAndSwap maps IPv6 neighbor addresses -> real Chinese device alias + MAC, then atomically swaps fresh maps.
-func applyIPv6NeighborsAndSwap(
-	a *Agent,
-	byMAC map[string]*ClientTelemetry,
-	nextIPToName, nextIPToMac, nextMacToIPv4 map[string]string,
-	nextIPConflicts map[string]bool,
-) {
-	n6Out, err := cmdOutputTimeout(3*time.Second, "ip", "-6", "neigh", "show", "dev", "br-lan")
-	a.clients.mu.Lock()
-	defer a.clients.mu.Unlock()
+func validStation(mac string) bool {
+	m, e := net.ParseMAC(mac)
+	return e == nil && len(m) == 6 && m[0]&1 == 0 && m.String() != "00:00:00:00:00:00"
+}
 
-	if err == nil {
-		for _, line := range strings.Split(string(n6Out), "\n") {
-			fs := strings.Fields(line)
-			if len(fs) < 4 || strings.Contains(line, "FAILED") || strings.Contains(line, "INCOMPLETE") {
-				continue
-			}
-			ip6 := canonicalIPString(fs[0])
-			if !strings.Contains(ip6, ":") || strings.HasPrefix(strings.ToLower(ip6), "fe80:") {
-				continue
-			}
-			var mac6 string
-			for i := 1; i+1 < len(fs); i++ {
-				if fs[i] == "lladdr" {
-					mac6 = strings.ToUpper(fs[i+1])
-					break
-				}
-			}
-			if _, err := net.ParseMAC(mac6); err != nil || len(mac6) != 17 || mac6 == "00:00:00:00:00:00" {
-				continue
-			}
-			nextIPToMac[ip6] = mac6
-			if alias, ok := a.clients.aliases[mac6]; ok && alias != "" {
-				nextIPToName[ip6] = alias
-			} else if c, ok := byMAC[mac6]; ok && c.Hostname != "" {
-				nextIPToName[ip6] = c.Hostname
-			}
-		}
-		a.clients.lastIPv6OK = time.Now()
-	} else if time.Since(a.clients.lastIPv6OK) <= 35*time.Second {
-		for ip, mac := range a.clients.ipToMac {
-			if strings.Contains(ip, ":") {
-				nextIPToMac[ip] = mac
-				nextIPToName[ip] = a.clients.ipToName[ip]
-			}
-		}
+func parseLeases(raw []byte, now time.Time) []leaseStatus {
+	return parseLeaseRows(raw, now, nil)
+}
+
+func parseLeaseRows(raw []byte, now time.Time, stamps map[string]leaseStamp) []leaseStatus {
+	if raw == nil {
+		return nil
 	}
-
-	a.clients.ipToName = nextIPToName
-	a.clients.ipToMac = nextIPToMac
-	a.clients.macToIPv4 = nextMacToIPv4
-	a.clients.ipConflicts = nextIPConflicts
+	rows := []leaseStatus{}
+	gateway.VisitActiveLeases(raw, now.Unix(), func(ip, mac, name string, expires int64) {
+		if validStation(mac) {
+			if stamps != nil {
+				stamps[mac] = leaseStamp{ip, expires}
+			}
+			rows = append(rows, leaseStatus{MAC: mac, IP: ip, Name: name})
+		}
+	})
+	return rows
 }
 
 func ipToUint32(s string) uint32 {

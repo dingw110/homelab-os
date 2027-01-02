@@ -191,6 +191,10 @@ func (h gatewayCronRoutes) handleCrontabGet(w http.ResponseWriter, _ *http.Reque
 }
 
 func (h gatewayCronRoutes) handleCrontabPost(w http.ResponseWriter, r *http.Request) {
+	if !h.deps.CronWritesEnabled() {
+		writeAPIError(w, http.StatusForbidden, httpx.CodeForbidden, "计划任务写入已禁用")
+		return
+	}
 	var req cronWriteReq
 	if err := decodeJSONBody(w, r, &req, 8192); err != nil {
 		writeDecodeJSONError(w, err, "请求参数格式错误")

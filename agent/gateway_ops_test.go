@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"homelab-agent/internal/config"
 	"homelab-agent/internal/safeops"
 	"net/http"
 	"net/http/httptest"
@@ -193,6 +194,8 @@ func TestCrontabValidationAndHandler(t *testing.T) {
 	t.Cleanup(func() { crontabFilePath = origPath })
 
 	a := &Agent{life: agentLifecycle{cfg: Config{DataDir: t.TempDir()}}}
+	a.life.site = config.Default()
+	a.life.site.CronWrites = true
 	_, jobs := parseCrontab([]byte(initial))
 	if len(jobs) != 2 || !jobs[0].System || jobs[1].System {
 		t.Fatalf("unexpected parsed cron jobs: %+v", jobs)

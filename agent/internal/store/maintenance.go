@@ -99,6 +99,10 @@ func (s *Store) Maintain(ctx context.Context, now time.Time) (MaintenanceReport,
 			SELECT granularity, ts, country FROM dst_country_agg WHERE granularity = 60 AND ts < ? LIMIT ` + strconv.Itoa(pruneBatchSize) + `)`, minCutoff24h},
 		{`DELETE FROM dst_country_agg WHERE (granularity, ts, country) IN (
 			SELECT granularity, ts, country FROM dst_country_agg WHERE granularity = 3600 AND ts < ? LIMIT ` + strconv.Itoa(pruneBatchSize) + `)`, cutoff90d},
+		{`DELETE FROM traffic_dim_agg WHERE (granularity, ts, dim, key) IN (
+			SELECT granularity, ts, dim, key FROM traffic_dim_agg WHERE granularity = 60 AND ts < ? LIMIT ` + strconv.Itoa(pruneBatchSize) + `)`, minCutoff24h},
+		{`DELETE FROM traffic_dim_agg WHERE (granularity, ts, dim, key) IN (
+			SELECT granularity, ts, dim, key FROM traffic_dim_agg WHERE granularity = 3600 AND ts < ? LIMIT ` + strconv.Itoa(pruneBatchSize) + `)`, cutoff90d},
 		{`DELETE FROM collection_gaps WHERE (granularity, ts) IN (
 			SELECT granularity, ts FROM collection_gaps WHERE ts < ? LIMIT ` + strconv.Itoa(pruneBatchSize) + `)`, cutoff90d},
 		{`DELETE FROM wan_health_series WHERE rowid IN (
@@ -232,10 +236,13 @@ func (s *Store) rollupPendingHours(ctx context.Context, currentHourStart int64) 
 			UNION
 			SELECT DISTINCT (ts / 3600) * 3600 AS hour_ts FROM dst_country_agg
 			WHERE granularity = 60 AND ts >= ? AND ts < ?
+			UNION
+			SELECT DISTINCT (ts / 3600) * 3600 AS hour_ts FROM traffic_dim_agg
+			WHERE granularity = 60 AND ts >= ? AND ts < ?
 		)
 		ORDER BY hour_ts ASC
 		LIMIT ?
-	`, watermark, currentHourStart, watermark, currentHourStart, watermark, currentHourStart, maxRollupHoursPerRun)
+	`, watermark, currentHourStart, watermark, currentHourStart, watermark, currentHourStart, watermark, currentHourStart, maxRollupHoursPerRun)
 	if err != nil {
 		return 0, err
 	}
@@ -270,7 +277,7 @@ func (s *Store) rollupPendingHours(ctx context.Context, currentHourStart int64) 
 			if _, err := tx.ExecContext(ctx, `
 				INSERT INTO client_traffic_series (
 					granularity, ts, client_key, client_ip,
-					proxy_down, proxy_up, direct_down, direct_up,
+					proxy_down, proxy_up, direct_down, direct_up, other_down, other_up,
 					peak_down_bps, peak_up_bps,
 					conns, tcp_conns, udp_conns
 				)
@@ -283,8 +290,10 @@ func (s *Store) rollupPendingHours(ctx context.Context, currentHourStart int64) 
 					SUM(proxy_up),
 					SUM(direct_down),
 					SUM(direct_up),
-					MAX(CASE WHEN peak_down_bps > 0 THEN peak_down_bps ELSE (proxy_down + direct_down) * 8.0 / 60.0 END),
-					MAX(CASE WHEN peak_up_bps > 0 THEN peak_up_bps ELSE (proxy_up + direct_up) * 8.0 / 60.0 END),
+					SUM(other_down),
+					SUM(other_up),
+					MAX(CASE WHEN peak_down_bps > 0 THEN peak_down_bps ELSE (proxy_down + direct_down + other_down) * 8.0 / 60.0 END),
+					MAX(CASE WHEN peak_up_bps > 0 THEN peak_up_bps ELSE (proxy_up + direct_up + other_up) * 8.0 / 60.0 END),
 					SUM(conns),
 					SUM(tcp_conns),
 					SUM(udp_conns)
@@ -335,20 +344,16 @@ func (s *Store) rollupPendingHours(ctx context.Context, currentHourStart int64) 
 			}
 
 			// C. Hourly destination country rollup (by original dst IP geo).
-			if _, err := tx.ExecContext(ctx, `DELETE FROM dst_country_agg WHERE granularity = 3600 AND ts = ?`, hourStart); err != nil {
-				return err
-			}
-			if _, err := tx.ExecContext(ctx, `
-				INSERT INTO dst_country_agg (granularity, ts, country, direct_bytes, proxy_bytes, down_bytes, up_bytes, conns)
-				SELECT 3600, ?, country, SUM(direct_bytes), SUM(proxy_bytes), SUM(down_bytes), SUM(up_bytes), SUM(conns)
-				FROM dst_country_agg
-				WHERE granularity = 60 AND ts >= ? AND ts < ?
-				GROUP BY country
-			`, hourStart, hourStart, hourEnd); err != nil {
+			if err := rollupCountriesTx(ctx, tx, hourStart, hourEnd); err != nil {
 				return err
 			}
 
-			// D. Advance watermark atomically inside this hour's transaction.
+			// D. Complete sums per route class, rule and exit.
+			if err := rollupTrafficDimsTx(ctx, tx, hourStart, hourEnd); err != nil {
+				return err
+			}
+
+			// E. Advance watermark atomically inside this hour's transaction.
 			_, err := tx.ExecContext(ctx, `
 				INSERT INTO metrics_meta(key, val, updated_at) VALUES('rollup_watermark', ?, ?)
 				ON CONFLICT(key) DO UPDATE SET val = excluded.val, updated_at = excluded.updated_at

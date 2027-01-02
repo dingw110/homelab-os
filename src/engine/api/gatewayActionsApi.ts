@@ -1,3 +1,4 @@
+import { telemetryStore } from "../../store/telemetryStore.ts";
 import { tr } from "../../i18n/index.ts";
 import { expectObject, httpRaw, isRecord } from "../../lib/http.ts";
 import { withConfirm } from "../../lib/confirm.ts";
@@ -10,6 +11,10 @@ import {
   parsePinsRecord,
   type FloorplanLayoutConfig,
 } from "../../features/topology/floorplan/floorplanCalc.ts";
+
+function proxyWritable(): boolean {
+  return telemetryStore.getSnapshot().proxyReadOnly === false;
+}
 
 function warnNonAbort(scope: string, err: unknown): void {
   if (err instanceof DOMException && err.name === "AbortError") return;
@@ -63,6 +68,7 @@ export async function sendLiveDockerAction(
 }
 
 export async function sendLiveMihomoMode(mode: MihomoMode): Promise<boolean> {
+  if (!proxyWritable()) return false;
   try {
     const res = await withConfirm("proxy-mode", mode.toLowerCase(), (token) =>
       httpRaw("/api/v1/mihomo/mode", {
@@ -79,6 +85,7 @@ export async function sendLiveMihomoMode(mode: MihomoMode): Promise<boolean> {
 }
 
 export async function sendLiveMihomoSelect(group: string, name: string): Promise<boolean> {
+  if (!proxyWritable()) return false;
   try {
     const res = await httpRaw("/api/v1/mihomo/select", {
       method: "POST",
@@ -92,6 +99,7 @@ export async function sendLiveMihomoSelect(group: string, name: string): Promise
 }
 
 export async function sendLiveMihomoDelay(group?: string): Promise<DelayResult> {
+  if (telemetryStore.getSnapshot().proxyReadOnly !== false) return "failed";
   if (group !== undefined && (typeof group !== "string" || !group.trim())) return "failed";
   try {
     const res = await httpRaw("/api/v1/mihomo/delay", {
@@ -108,6 +116,7 @@ export async function sendLiveMihomoDelay(group?: string): Promise<DelayResult> 
 }
 
 export async function closeLiveMihomoConnection(id?: string): Promise<boolean> {
+  if (!proxyWritable()) return false;
   try {
     if (id !== undefined && !canCloseFlow({ id })) return false;
     const res = await httpRaw("/api/v1/mihomo/connections/close", {
@@ -162,6 +171,7 @@ export async function runLiveDnsLookup(domain: string): Promise<LiveDnsLookupRes
 }
 
 export async function updateLiveMihomoRules(): Promise<boolean> {
+  if (!proxyWritable()) return false;
   try {
     const res = await httpRaw("/api/v1/mihomo/rules/update", { method: "POST" });
     return await parseActionOk(res);
@@ -174,6 +184,7 @@ export async function updateLiveMihomoRules(): Promise<boolean> {
 export async function sendLiveNikkiAction(
   action: "start" | "stop" | "restart" | "update_subscription"
 ): Promise<{ ok: boolean; output?: string }> {
+  if (!proxyWritable()) return { ok: false };
   try {
     const res = await withConfirm("nikki-op", action, (token) =>
       httpRaw("/api/v1/nikki/action", {
@@ -217,6 +228,7 @@ export async function saveLiveNikkiRules(
   rules: string[],
   version?: string
 ): Promise<{ ok: boolean; status: number; rules?: string[]; version?: string; error?: string }> {
+  if (!proxyWritable()) return { ok: false, status: 403, error: tr("代理处于只读模式") };
   try {
     const res = await networkChange("/api/v1/nikki/rules", {
       method: "POST",
@@ -282,6 +294,7 @@ export async function sendLiveServiceAction(
   name: string,
   action: "start" | "stop" | "restart"
 ): Promise<boolean> {
+  if (name === "nikki" && !proxyWritable()) return false;
   try {
     const send = (token?: string) =>
       httpRaw("/api/v1/service", {

@@ -114,6 +114,10 @@ test("Phase 2 observability panels show only measured data and stop when unwatch
       assert.deepEqual(rewriteSyncState({ ...empty, ...state }), { label: "无法确认", canSync: false });
     }
     const fetch = t.mock.method(globalThis, "fetch", async () => Response.json({ ok: false, rolledBack: true }));
+    const { telemetryStore } = await load("/src/store/telemetryStore.ts");
+    assert.match(await syncDnsRewrites(), /只读/);
+    assert.equal(fetch.mock.calls.length, 0);
+    t.mock.method(telemetryStore, "getSnapshot", () => ({ proxyReadOnly: false }));
     assert.equal(await syncDnsRewrites(), "同步已撤销");
     const [url, init] = fetch.mock.calls[0].arguments;
     assert.equal(url, "/api/v1/nikki/dns-rewrites");

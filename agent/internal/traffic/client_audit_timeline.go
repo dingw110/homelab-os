@@ -105,8 +105,9 @@ func buildMinuteTimelineSlot(bk *TrafficMinuteBucket, matchKeys map[string]bool,
 			continue
 		}
 		truncated = truncated || cs.DomainsTruncated
-		downB += cs.ProxyDown + cs.DirectDown
-		upB += cs.ProxyUp + cs.DirectUp
+		down, up := cs.Bytes()
+		downB += down
+		upB += up
 		pB += cs.ProxyDown + cs.ProxyUp
 		dB += cs.DirectDown + cs.DirectUp
 		conns += cs.Conns
@@ -119,14 +120,7 @@ func buildMinuteTimelineSlot(bk *TrafficMinuteBucket, matchKeys map[string]bool,
 			if q != "" && !strings.Contains(strings.ToLower(host), q) {
 				continue
 			}
-			ent, ok := domMap[host]
-			if !ok {
-				ent = &HourlyDomainStat{Host: host, Egress: ds.Egress, Rule: ds.Rule, IsProxy: ds.IsProxy}
-				domMap[host] = ent
-			}
-			ent.Down += ds.Down
-			ent.Up += ds.Up
-			ent.Conns += ds.Conns
+			mergeHourlyDomain(domMap, HourlyDomainStat{Host: host, Down: ds.Down, Up: ds.Up, Conns: ds.Conns, Egress: ds.Egress, Rule: ds.Rule, IsProxy: ds.IsProxy, Mixed: ds.Mixed})
 		}
 	}
 	if (q != "" && len(domMap) == 0) || (downB+upB == 0 && len(domMap) == 0) {
@@ -185,7 +179,7 @@ func (tc *Collector) clientTimelineHours(ctx context.Context, windowStr, q strin
 		}
 	}
 
-	hours, hotSince, _ := tc.snapshotHotHours(startUnix, curHourUnix, hasRange, fromUnix, toUnix)
+	hours, hotSince, _, _ := tc.snapshotHotHours(startUnix, curHourUnix, hasRange, fromUnix, toUnix)
 	endUnix := curHourUnix + 3600
 	if hasRange {
 		startUnix = fromUnix
@@ -244,8 +238,8 @@ func buildHourTimelineSlot(hr *HourlyTrafficRollup, matchKeys map[string]bool, q
 			continue
 		}
 		truncated = truncated || cl.DomainsTruncated
-		downB += cl.ProxyDown + cl.DirectDown
-		upB += cl.ProxyUp + cl.DirectUp
+		downB += cl.ProxyDown + cl.DirectDown + cl.OtherDown
+		upB += cl.ProxyUp + cl.DirectUp + cl.OtherUp
 		pB += cl.ProxyDown + cl.ProxyUp
 		dB += cl.DirectDown + cl.DirectUp
 		conns += cl.Conns
@@ -253,15 +247,7 @@ func buildHourTimelineSlot(hr *HourlyTrafficRollup, matchKeys map[string]bool, q
 			if q != "" && !strings.Contains(strings.ToLower(d.Host), q) {
 				continue
 			}
-			ent, ok := domMap[d.Host]
-			if !ok {
-				cp := d
-				domMap[d.Host] = &cp
-			} else {
-				ent.Down += d.Down
-				ent.Up += d.Up
-				ent.Conns += d.Conns
-			}
+			mergeHourlyDomain(domMap, d)
 		}
 	}
 	if (q != "" && len(domMap) == 0) || (downB+upB == 0 && len(domMap) == 0) {

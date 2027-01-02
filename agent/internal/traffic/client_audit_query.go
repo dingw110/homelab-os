@@ -47,9 +47,9 @@ func buildDeviceMatchKeys(clientFilter, macFilter string, ipToMac, macToIPv4 map
 	return targetMAC, matchKeys
 }
 
-func (tc *Collector) snapshotHotHours(startUnix, curHourUnix int64, hasRange bool, fromUnix, toUnix int64) ([]*HourlyTrafficRollup, int64, uint64) {
+func (tc *Collector) snapshotHotHours(startUnix, curHourUnix int64, hasRange bool, fromUnix, toUnix int64) ([]*HourlyTrafficRollup, int64, uint64, time.Time) {
 	tc.Mu.RLock()
-	ver := tc.Version
+	ver, updatedAt := tc.Version, tc.LastPoll
 	hotSince := tc.HotSince
 	hours := make([]*HourlyTrafficRollup, 0, len(tc.Hourly)+1)
 	for hUnix, hr := range tc.Hourly {
@@ -78,12 +78,7 @@ func (tc *Collector) snapshotHotHours(startUnix, curHourUnix int64, hasRange boo
 	if len(curHourBks) > 0 {
 		hours = append(hours, buildHourlyRollup(curHourUnix, curHourBks))
 	}
-	return hours, hotSince, ver
-}
-
-type longWindowTrendSlot struct {
-	proxyDown, proxyUp, directDown, directUp uint64
-	conns                                    uint32
+	return hours, hotSince, ver, updatedAt
 }
 
 type longWindowAcc struct {
@@ -91,25 +86,18 @@ type longWindowAcc struct {
 	deviceRequested   bool
 	deviceMatchKeys   map[string]bool
 	stepSec           int64
-	totalProxyDown    uint64
-	totalProxyUp      uint64
-	totalDirectDown   uint64
-	totalDirectUp     uint64
-	totalConns        uint32
-	tcpConns          uint32
-	udpConns          uint32
+	total             periodTotals
 	minSeenUnix       int64
 	maxSeenUnix       int64
 	matchedHours      int
 	domainAgg         map[string]*DomainBucketStat
 	clientAgg         map[string]*ClientBucketStat
 	proxyAgg          map[string]*ProxyBucketStat
-	ruleAgg           map[string]*DomainBucketStat
+	ruleAgg           map[string]*RuleBucketStat
 	regions           CountryStats
-	domainsTruncated  bool
 	legacyProxyTotals bool
 	unknownDirection  map[string]uint64
-	trendMap          map[int64]*longWindowTrendSlot
+	trendMap          map[int64]*TrafficTimelinePoint
 	remaining         int
 }
 
@@ -122,14 +110,49 @@ func newLongWindowAcc(proxyFilter string, deviceRequested bool, deviceMatchKeys 
 		domainAgg:        make(map[string]*DomainBucketStat, 64),
 		clientAgg:        make(map[string]*ClientBucketStat, 32),
 		proxyAgg:         make(map[string]*ProxyBucketStat, 16),
-		ruleAgg:          make(map[string]*DomainBucketStat, 32),
+		ruleAgg:          make(map[string]*RuleBucketStat, 32),
 		unknownDirection: make(map[string]uint64),
-		trendMap:         make(map[int64]*longWindowTrendSlot),
+		trendMap:         make(map[int64]*TrafficTimelinePoint),
 		remaining:        historyRankBudget,
 	}
 }
 
-func (a *longWindowAcc) mergeDomains(domains []HourlyDomainStat) bool {
+// addRule and addProxy return false once the rankings outgrow their budget.
+func (a *longWindowAcc) addRule(key string, r RuleBucketStat) bool {
+	ra := a.ruleAgg[key]
+	if ra == nil {
+		a.remaining -= 256 + len(key)
+		if a.remaining < 0 {
+			return false
+		}
+		ra = &RuleBucketStat{}
+		a.ruleAgg[key] = ra
+	}
+	ra.Down += r.Down
+	ra.Up += r.Up
+	ra.Conns += r.Conns
+	MergeRoute(&ra.Egress, &ra.IsProxy, &ra.Mixed, r.Egress, r.IsProxy, r.Mixed)
+	return true
+}
+
+func (a *longWindowAcc) addProxy(eg string, ps HourlyProxyStat) bool {
+	pa := a.proxyAgg[eg]
+	if pa == nil {
+		a.remaining -= 320 + len(eg)
+		if a.remaining < 0 {
+			return false
+		}
+		pa = &ProxyBucketStat{IsProxy: classOfEgress(eg) == RouteProxy}
+		a.proxyAgg[eg] = pa
+	}
+	pa.Down += ps.Down
+	pa.Up += ps.Up
+	pa.Conns += ps.Conns
+	return true
+}
+
+// mergeDomains also ranks rules from the domains when the hour has no rule sums.
+func (a *longWindowAcc) mergeDomains(domains []HourlyDomainStat, withRules bool) bool {
 	for _, d := range domains {
 		if a.proxyFilter != "" && d.Egress != a.proxyFilter {
 			continue
@@ -140,49 +163,24 @@ func (a *longWindowAcc) mergeDomains(domains []HourlyDomainStat) bool {
 			if a.remaining < 0 {
 				return false
 			}
-			da = &DomainBucketStat{Egress: d.Egress, Rule: d.Rule, IsProxy: d.IsProxy}
+			da = &DomainBucketStat{Rule: d.Rule}
 			a.domainAgg[d.Host] = da
 		}
 		da.Down += d.Down
 		da.Up += d.Up
 		da.Conns += d.Conns
-		if d.Rule != "" {
-			ra := a.ruleAgg[d.Rule]
-			if ra == nil {
-				a.remaining -= 256 + len(d.Rule)
-				if a.remaining < 0 {
-					return false
-				}
-				ra = &DomainBucketStat{IsProxy: d.IsProxy}
-				a.ruleAgg[d.Rule] = ra
-			}
-			ra.Down += d.Down
-			ra.Up += d.Up
-			ra.Conns += d.Conns
+		MergeRoute(&da.Egress, &da.IsProxy, &da.Mixed, d.Egress, d.IsProxy, d.Mixed)
+		if withRules && d.Rule != "" && !a.addRule(d.Rule, RuleBucketStat{Down: d.Down, Up: d.Up, Conns: d.Conns, Egress: d.Egress, IsProxy: d.IsProxy, Mixed: d.Mixed}) {
+			return false
 		}
 	}
 	return true
 }
 
 func (a *longWindowAcc) mergeProxies(cl HourlyClientRollup) bool {
-	add := func(eg string, ps HourlyProxyStat) bool {
-		pa := a.proxyAgg[eg]
-		if pa == nil {
-			a.remaining -= 320 + len(eg)
-			if a.remaining < 0 {
-				return false
-			}
-			pa = &ProxyBucketStat{IsProxy: eg != "DIRECT" && eg != "REJECT" && eg != "REJECT-DROP"}
-			a.proxyAgg[eg] = pa
-		}
-		pa.Down += ps.Down
-		pa.Up += ps.Up
-		pa.Conns += ps.Conns
-		return true
-	}
 	if cl.ProxyStats != nil {
 		for eg, v := range cl.ProxyStats {
-			if !add(eg, v) {
+			if !a.addProxy(eg, v) {
 				return false
 			}
 		}
@@ -194,7 +192,7 @@ func (a *longWindowAcc) mergeProxies(cl HourlyClientRollup) bool {
 	}
 	for eg, b := range legacy {
 		a.legacyProxyTotals = true
-		if !add(eg, HourlyProxyStat{}) {
+		if !a.addProxy(eg, HourlyProxyStat{}) {
 			return false
 		}
 		a.unknownDirection[eg] += b
@@ -214,7 +212,7 @@ func (a *longWindowAcc) ingestHour(hr *HourlyTrafficRollup) bool {
 	slotKey := hr.HourUnix - (hr.HourUnix % a.stepSec)
 	ts, ok := a.trendMap[slotKey]
 	if !ok {
-		ts = &longWindowTrendSlot{}
+		ts = &TrafficTimelinePoint{}
 		a.trendMap[slotKey] = ts
 	}
 
@@ -223,46 +221,40 @@ func (a *longWindowAcc) ingestHour(hr *HourlyTrafficRollup) bool {
 			if !a.deviceMatchKeys[ck] {
 				continue
 			}
-			a.totalProxyDown += cl.ProxyDown
-			a.totalProxyUp += cl.ProxyUp
-			a.totalDirectDown += cl.DirectDown
-			a.totalDirectUp += cl.DirectUp
-			a.totalConns += cl.Conns
-			a.tcpConns += cl.TCPConns
-			a.udpConns += cl.UDPConns
-			a.domainsTruncated = a.domainsTruncated || cl.DomainsTruncated
-			ts.proxyDown += cl.ProxyDown
-			ts.proxyUp += cl.ProxyUp
-			ts.directDown += cl.DirectDown
-			ts.directUp += cl.DirectUp
-			ts.conns += cl.Conns
-
-			if !a.mergeDomains(cl.TopDomains) || !a.mergeProxies(cl) {
+			v := cl.counters()
+			a.total.add(v)
+			ts.add(v)
+			if !a.mergeDomains(cl.TopDomains, true) || !a.mergeProxies(cl) {
 				return false
 			}
 		}
 		return true
 	}
 
-	a.totalProxyDown += hr.ProxyDown
-	a.totalProxyUp += hr.ProxyUp
-	a.totalDirectDown += hr.DirectDown
-	a.totalDirectUp += hr.DirectUp
-	a.totalConns += hr.Conns
-	a.domainsTruncated = a.domainsTruncated || hr.DomainsTruncated
-	a.tcpConns += hr.TCPConns
-	a.udpConns += hr.UDPConns
+	v := hr.counters()
+	a.total.add(v)
+	a.total.classes.merge(hr.Classes)
+	ts.add(v)
 	if a.proxyFilter == "" {
 		a.regions.merge(hr.Countries)
 	}
-	ts.proxyDown += hr.ProxyDown
-	ts.proxyUp += hr.ProxyUp
-	ts.directDown += hr.DirectDown
-	ts.directUp += hr.DirectUp
-	ts.conns += hr.Conns
 
-	if !a.mergeDomains(hr.TopDomains) {
+	// The rule sums cover the whole network and cannot be filtered by exit.
+	useRuleSums := a.proxyFilter == "" && hr.Rules != nil
+	if !a.mergeDomains(hr.TopDomains, !useRuleSums) {
 		return false
+	}
+	if useRuleSums {
+		for key, r := range hr.Rules {
+			if !a.addRule(key, *r) {
+				return false
+			}
+		}
+	}
+	for eg, ps := range hr.Proxies {
+		if !a.addProxy(eg, HourlyProxyStat{Down: ps.Down, Up: ps.Up, Conns: ps.Conns}) {
+			return false
+		}
 	}
 	for ck, cl := range hr.Clients {
 		ca, ok := a.clientAgg[ck]
@@ -274,12 +266,8 @@ func (a *longWindowAcc) ingestHour(hr *HourlyTrafficRollup) bool {
 			ca = &ClientBucketStat{}
 			a.clientAgg[ck] = ca
 		}
-		ca.ProxyDown += cl.ProxyDown
-		ca.ProxyUp += cl.ProxyUp
-		ca.DirectDown += cl.DirectDown
-		ca.DirectUp += cl.DirectUp
-		ca.Conns += cl.Conns
-		if !a.mergeProxies(cl) {
+		ca.add(cl.counters())
+		if hr.Proxies == nil && !a.mergeProxies(cl) {
 			return false
 		}
 	}
@@ -291,7 +279,7 @@ func (a *longWindowAcc) buildRankings(ipNames, macToIPv4 map[string]string) ([]T
 	for host, ds := range a.domainAgg {
 		topDomains = append(topDomains, TrafficRankRow{
 			Key: host, Label: host, Down: ds.Down, Up: ds.Up, Total: ds.Down + ds.Up,
-			Conns: ds.Conns, Egress: ds.Egress, Rule: ds.Rule, IsProxy: ds.IsProxy,
+			Conns: ds.Conns, Egress: ds.Egress, Rule: ds.Rule, IsProxy: ds.IsProxy, Mixed: ds.Mixed,
 		})
 	}
 	sort.Slice(topDomains, func(i, j int) bool { return topDomains[i].Total > topDomains[j].Total })
@@ -310,7 +298,7 @@ func (a *longWindowAcc) buildRankings(ipNames, macToIPv4 map[string]string) ([]T
 	topRules := make([]TrafficRankRow, 0, len(a.ruleAgg))
 	for rk, rs := range a.ruleAgg {
 		topRules = append(topRules, TrafficRankRow{
-			Key: rk, Label: rk, Down: rs.Down, Up: rs.Up, Total: rs.Down + rs.Up, Conns: rs.Conns, IsProxy: rs.IsProxy,
+			Key: rk, Label: rk, Down: rs.Down, Up: rs.Up, Total: rs.Down + rs.Up, Conns: rs.Conns, Egress: rs.Egress, IsProxy: rs.IsProxy, Mixed: rs.Mixed,
 		})
 	}
 	sort.Slice(topRules, func(i, j int) bool { return topRules[i].Total > topRules[j].Total })
@@ -333,10 +321,10 @@ func (a *longWindowAcc) buildRankings(ipNames, macToIPv4 map[string]string) ([]T
 		if ip != "" && ipNames[ip] != "" {
 			lbl = ipNames[ip]
 		}
+		down, up := cs.Bytes()
 		topClients = append(topClients, TrafficRankRow{
-			Key: ck, Label: lbl, MAC: mac, Down: cs.ProxyDown + cs.DirectDown, Up: cs.ProxyUp + cs.DirectUp,
-			Total: cs.ProxyDown + cs.ProxyUp + cs.DirectDown + cs.DirectUp, Conns: cs.Conns,
-			ProxyBytes: cs.ProxyDown + cs.ProxyUp,
+			Key: ck, Label: lbl, MAC: mac, Down: down, Up: up, Total: down + up, Conns: cs.Conns,
+			ProxyBytes: cs.ProxyDown + cs.ProxyUp, IsProxy: cs.onlyProxy(), Mixed: cs.mixed(),
 		})
 	}
 	sort.Slice(topClients, func(i, j int) bool { return topClients[i].Total > topClients[j].Total })
@@ -381,7 +369,7 @@ func (tc *Collector) queryLongWindow(ctx context.Context,
 
 	deviceRequested := clientFilter != "" || macFilter != ""
 	targetMAC, deviceMatchKeys := buildDeviceMatchKeys(clientFilter, macFilter, ipToMac, macToIPv4)
-	hours, hotSince, ver := tc.snapshotHotHours(startUnix, curHourUnix, false, 0, 0)
+	hours, hotSince, ver, updatedAt := tc.snapshotHotHours(startUnix, curHourUnix, false, 0, 0)
 
 	// Trend buckets: 7d -> 14x12h or 7 daily bars; 30d -> 30 daily bars; 90d -> 30x3d bars
 	var stepHours int64 = 24
@@ -405,24 +393,12 @@ func (tc *Collector) queryLongWindow(ctx context.Context,
 		}
 	}
 
-	resolver := tc.countries.Load()
-	if !deviceRequested && proxyFilter == "" {
-		backfillRegionStats(
-			&acc.regions,
-			acc.totalProxyDown+acc.totalProxyUp,
-			acc.totalDirectDown+acc.totalDirectUp,
-			acc.proxyAgg,
-			acc.unknownDirection,
-			acc.domainAgg,
-			resolver,
-		)
-	}
 	timeline := buildLongWindowTimeline(acc.trendMap, startUnix, curHourUnix, stepSec, days)
 	topDomains, topProxies, topRules, topClients, ok := acc.buildRankings(ipNames, macToIPv4)
 	if !ok {
 		return map[string]any{"ok": false, "error": ErrHistoryBudget.Error()}, ver
 	}
-	enrichTopDomainCountries(topDomains, nil, resolver)
+	enrichTopDomainCountries(topDomains, nil, tc.countries.Load())
 
 	dataSince, dataUntil := "", ""
 	if acc.minSeenUnix > 0 {
@@ -437,7 +413,18 @@ func (tc *Collector) queryLongWindow(ctx context.Context,
 	}
 	sort.Strings(matchedIPs)
 
-	return map[string]any{
+	summary := map[string]any{
+		"activeConns":   0,
+		"uniqueDomains": len(acc.domainAgg),
+		"uniqueClients": len(acc.clientAgg),
+		"uniqueProxies": len(acc.proxyAgg),
+		"uniqueRules":   len(acc.ruleAgg),
+		"proxyDownBps":  0,
+		"proxyUpBps":    0,
+		"directDownBps": 0,
+		"directUpBps":   0,
+	}
+	out := map[string]any{
 		"ok":            true,
 		"window":        windowStr,
 		"clientFilter":  clientFilter,
@@ -449,63 +436,37 @@ func (tc *Collector) queryLongWindow(ctx context.Context,
 		"bucketCount":   acc.matchedHours,
 		"retentionDays": AuditRetentionDays,
 		"countries":     acc.regions,
-		"summary": map[string]any{
-			"totalDown":     acc.totalProxyDown + acc.totalDirectDown,
-			"totalUp":       acc.totalProxyUp + acc.totalDirectUp,
-			"proxyDown":     acc.totalProxyDown,
-			"proxyUp":       acc.totalProxyUp,
-			"directDown":    acc.totalDirectDown,
-			"directUp":      acc.totalDirectUp,
-			"totalConns":    acc.totalConns,
-			"tcpConns":      acc.tcpConns,
-			"udpConns":      acc.udpConns,
-			"activeConns":   0,
-			"uniqueDomains": len(acc.domainAgg),
-			"uniqueClients": len(acc.clientAgg),
-			"uniqueProxies": len(acc.proxyAgg),
-			"uniqueRules":   len(acc.ruleAgg),
-			"proxyDownBps":  0,
-			"proxyUpBps":    0,
-			"directDownBps": 0,
-			"directUpBps":   0,
-		},
+
+		"summary":             summary,
 		"timeline":            timeline,
 		"topDomains":          topDomains,
 		"topDomainsLimit":     40,
-		"topDomainsTruncated": acc.domainsTruncated || len(acc.domainAgg) > len(topDomains),
+		"topDomainsTruncated": acc.total.DomainsTruncated || len(acc.domainAgg) > len(topDomains),
 		"legacyProxyTotals":   acc.legacyProxyTotals,
 		"topProxies":          topProxies,
 		"topRules":            topRules,
 		"liveRates":           []TrafficRatePoint{},
 		"topClients":          topClients,
 		"topDstIps":           []TrafficRankRow{},
-	}, ver
+	}
+	acc.total.describe(out, summary, !deviceRequested && proxyFilter == "", updatedAt)
+	return out, ver
 }
 
-func buildLongWindowTimeline(trendMap map[int64]*longWindowTrendSlot, startUnix, curHourUnix, stepSec int64, days int) []TrafficTimelinePoint {
+func buildLongWindowTimeline(trendMap map[int64]*TrafficTimelinePoint, startUnix, curHourUnix, stepSec int64, days int) []TrafficTimelinePoint {
 	timeline := make([]TrafficTimelinePoint, 0, 32)
 	startSlot := startUnix - (startUnix % stepSec)
 	endSlot := curHourUnix - (curHourUnix % stepSec)
 	for s := startSlot; s <= endSlot; s += stepSec {
-		sl := trendMap[s]
-		var pd, pu, dd, du uint64
-		var cns uint32
-		if sl != nil {
-			pd, pu, dd, du, cns = sl.proxyDown, sl.proxyUp, sl.directDown, sl.directUp, sl.conns
+		var point TrafficTimelinePoint
+		if sl := trendMap[s]; sl != nil {
+			point = *sl
 		}
-		lbl := time.Unix(s, 0).In(cstZone).Format("01-02")
+		point.Ts, point.Label = s, time.Unix(s, 0).In(cstZone).Format("01-02")
 		if days == 7 {
-			lbl = time.Unix(s, 0).In(cstZone).Format("01-02 15h")
+			point.Label = time.Unix(s, 0).In(cstZone).Format("01-02 15h")
 		}
-		timeline = append(timeline, TrafficTimelinePoint{
-			Label:      lbl,
-			Ts:         s,
-			ProxyDown:  pd,
-			ProxyUp:    pu,
-			DirectDown: dd,
-			DirectUp:   du,
-			Conns:      cns,
-		})
+		timeline = append(timeline, point)
 	}
 	return timeline
 }

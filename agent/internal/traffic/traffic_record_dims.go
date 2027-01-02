@@ -19,9 +19,10 @@ func appendRate(series []model.RateSample, now time.Time, dt float64, tx, rx, pr
 func recordBucketDimensions(
 	bk *TrafficMinuteBucket,
 	clientKey, host, dstIP, egress, chainLabel, ruleKey, country, netProto string,
-	isProxy, preserveExistingChain bool,
+	class string, preserveExistingChain bool,
 	dDown, dUp uint64, inc uint32,
 ) {
+	isProxy := class == RouteProxy
 	// Bounded acquisition caps prevent high-cardinality bursts inside active minute
 	if host != "" {
 		ds, ok := bk.Domains[host]
@@ -35,12 +36,11 @@ func recordBucketDimensions(
 			ds.Down += dDown
 			ds.Up += dUp
 			ds.Conns += inc
-			ds.Egress = egress
+			observeRoute(&ds.Egress, &ds.IsProxy, &ds.Mixed, egress, isProxy)
 			ds.Rule = ruleKey
 			if country != "" {
 				ds.Country = country
 			}
-			ds.IsProxy = isProxy
 		}
 	}
 
@@ -56,12 +56,16 @@ func recordBucketDimensions(
 		} else {
 			cs.TCPConns += inc
 		}
-		if isProxy {
+		switch class {
+		case RouteProxy:
 			cs.ProxyDown += dDown
 			cs.ProxyUp += dUp
-		} else {
+		case RouteClash, RouteBypass:
 			cs.DirectDown += dDown
 			cs.DirectUp += dUp
+		default:
+			cs.OtherDown += dDown
+			cs.OtherUp += dUp
 		}
 	}
 
@@ -89,8 +93,7 @@ func recordBucketDimensions(
 		rs.Down += dDown
 		rs.Up += dUp
 		rs.Conns += inc
-		rs.Egress = egress
-		rs.IsProxy = isProxy
+		observeRoute(&rs.Egress, &rs.IsProxy, &rs.Mixed, egress, isProxy)
 	}
 
 	if dstIP != "" {
@@ -103,8 +106,7 @@ func recordBucketDimensions(
 			is.Down += dDown
 			is.Up += dUp
 			is.Conns += inc
-			is.Egress = egress
-			is.IsProxy = isProxy
+			observeRoute(&is.Egress, &is.IsProxy, &is.Mixed, egress, isProxy)
 			is.Proto = netProto
 			if host != "" && host != dstIP {
 				is.Host = host
@@ -162,9 +164,8 @@ func recordBucketCrossDims(
 			cds.Down += dDown
 			cds.Up += dUp
 			cds.Conns += inc
-			cds.Egress = egress
+			observeRoute(&cds.Egress, &cds.IsProxy, &cds.Mixed, egress, isProxy)
 			cds.Rule = ruleKey
-			cds.IsProxy = isProxy
 		}
 	}
 
@@ -192,8 +193,8 @@ func recordBucketCrossDims(
 
 func updateProxyRateHistory(summary, previous *LiveMihomoConnSummary, now time.Time, rawDt float64, baseline bool, tick *trafficTickState) {
 	// Use only deltas attributed to observed proxy connections. The accounting
-	// reconciliation below estimates short-lived traffic and must not inflate
-	// the live chart. The core counter also guards against a reset or a gap.
+	// reconciliation below adds connections that were never sampled and whose
+	// route is unknown. The core counter also guards against a reset or a gap.
 	history := previous.ProxyRates
 	if previous.ProxyRatePending && len(history) > 0 && now.UnixMilli()-history[len(history)-1].At > 60000 {
 		history = nil
@@ -208,39 +209,32 @@ func updateProxyRateHistory(summary, previous *LiveMihomoConnSummary, now time.T
 	}
 }
 
+// reconcileMihomoTotalsLocked accounts for connections that opened and closed
+// between two samples. The core counts their bytes, but nothing tells which
+// route they took, so they stay apart instead of being shared out.
 func reconcileMihomoTotalsLocked(bk *TrafficMinuteBucket, totDownDelta, totUpDelta uint64, tick *trafficTickState) {
-	sumConnDown := tick.proxyDown + tick.directDown + tick.unassignedDown
-	if totDownDelta > sumConnDown {
-		excess := totDownDelta - sumConnDown
-		tick.mutated = true
-		if sumConnDown > 0 {
-			pShare := uint64(float64(excess) * (float64(tick.proxyDown) / float64(sumConnDown)))
-			bk.ProxyDown += pShare
-			bk.DirectDown += excess - pShare
-		} else {
-			bk.DirectDown += excess
-		}
+	seenDown := tick.proxyDown + tick.directDown + tick.unassignedDown
+	seenUp := tick.proxyUp + tick.directUp + tick.unassignedUp
+	missed := ByteCounter{
+		Down: totDownDelta - min(totDownDelta, seenDown),
+		Up:   totUpDelta - min(totUpDelta, seenUp),
 	}
-	sumConnUp := tick.proxyUp + tick.directUp + tick.unassignedUp
-	if totUpDelta > sumConnUp {
-		excess := totUpDelta - sumConnUp
-		tick.mutated = true
-		if sumConnUp > 0 {
-			pShare := uint64(float64(excess) * (float64(tick.proxyUp) / float64(sumConnUp)))
-			bk.ProxyUp += pShare
-			bk.DirectUp += excess - pShare
-		} else {
-			bk.DirectUp += excess
-		}
+	if missed.Down+missed.Up == 0 {
+		return
 	}
+	bk.Classes.add(RouteShortLived, missed)
+	tick.mutated = true
 }
 
+// Rule names of conntrack flows. The bypass strings also key stored history.
+const (
+	bypassRule       = "GatewayDirect"
+	bypassPayload    = "内核直连"
+	unsourcedRule    = "Undetermined"
+	unsourcedPayload = "来源未确定"
+)
+
 func recordDirectFlowsLocked(bk *TrafficMinuteBucket, directFlows []DirectFlowEntry, tick *trafficTickState) {
-	const (
-		gwEgress = "DIRECT"
-		gwChain  = "网关直连"
-		gwRule   = "GatewayDirect (内核直连)"
-	)
 	for _, df := range directFlows {
 		if !df.IsNew && df.DeltaDown == 0 && df.DeltaUp == 0 {
 			continue
@@ -257,30 +251,27 @@ func recordDirectFlowsLocked(bk *TrafficMinuteBucket, directFlows []DirectFlowEn
 				bk.TCPConns++
 			}
 		}
-		bk.Countries.add(df.Country, CountryStat{Direct: dDown + dUp, Down: dDown, Up: dUp, Conns: uint64(inc)})
-		if df.Country != "" {
-			tick.countryActive[df.Country]++
-			tick.countryDown[df.Country] += dDown
-			tick.countryUp[df.Country] += dUp
-		}
 		clientKey := df.ClientMAC
 		if clientKey == "" {
 			clientKey = df.SourceIP
 		}
-		if df.SourceIP != "" {
-			tick.clientDown[df.SourceIP] += dDown
-			tick.clientUp[df.SourceIP] += dUp
-		}
-		if clientKey != "" && clientKey != df.SourceIP {
+		if clientKey != "" && clientKey != "router" {
 			tick.clientDown[clientKey] += dDown
 			tick.clientUp[clientKey] += dUp
 		}
-		bk.DirectDown += dDown
-		bk.DirectUp += dUp
-		tick.directDown += dDown
-		tick.directUp += dUp
-
-		recordBucketDimensions(bk, clientKey, df.Host, df.DestinationIP, gwEgress, gwChain, gwRule, df.Country, df.Network, false, true, dDown, dUp, inc)
+		moved := ByteCounter{Down: dDown, Up: dUp, Conns: inc}
+		class, egress, chain, rule := RouteBypass, "DIRECT", "网关直连", bypassRule+" ("+bypassPayload+")"
+		if df.Undetermined {
+			class, egress, chain, rule = RouteUnsourced, UnknownEgress, "", unsourcedRule+" ("+unsourcedPayload+")"
+		} else {
+			recordCountry(bk, tick, df.Country, false, moved)
+			bk.DirectDown += dDown
+			bk.DirectUp += dUp
+			tick.directDown += dDown
+			tick.directUp += dUp
+		}
+		bk.Classes.add(class, moved)
+		recordBucketDimensions(bk, clientKey, df.Host, df.DestinationIP, egress, chain, rule, df.Country, df.Network, class, true, dDown, dUp, inc)
 	}
 }
 

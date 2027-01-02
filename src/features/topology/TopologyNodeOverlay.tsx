@@ -144,7 +144,7 @@ export function TopologyNodeOverlay({
                 />
                 {!isSsidNode && (
                   <span className="mt-1 max-w-[108px] md:max-w-[144px] truncate whitespace-nowrap text-[length:var(--u5-fs-sm)] font-semibold text-[var(--u5-ink)] group-hover:text-[var(--u5-blue)]">
-                    {narrow ? node.title.replace("Internet (WAN)", "WAN") : node.title}
+                    {node.kind === "isp" && !narrow ? `Internet / ${node.title}` : node.title}
                   </span>
                 )}
                 {!isSsidNode && node.subtitle && (

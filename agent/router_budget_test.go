@@ -2,12 +2,16 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"log"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"homelab-agent/internal/config"
 )
@@ -17,9 +21,7 @@ func saveRouterBudgetGlobals(t *testing.T) {
 	origInstalled := installedRouter
 	origDataDir := routerDataDir
 	origGOOS := routerGOOS
-	origExe := routerExecutable
-	origOpenWrt := routerOpenWrtRelease
-	origInitScript := routerInitScriptPath
+	origExecutable := routerExecutable
 	origBudgetDir := routerCgroupBudgetDir
 	origMounted := routerMountedPathsFn
 	origEnter := routerEnterBudgetFn
@@ -30,9 +32,7 @@ func saveRouterBudgetGlobals(t *testing.T) {
 		installedRouter = origInstalled
 		routerDataDir = origDataDir
 		routerGOOS = origGOOS
-		routerExecutable = origExe
-		routerOpenWrtRelease = origOpenWrt
-		routerInitScriptPath = origInitScript
+		routerExecutable = origExecutable
 		routerCgroupBudgetDir = origBudgetDir
 		routerMountedPathsFn = origMounted
 		routerEnterBudgetFn = origEnter
@@ -136,81 +136,7 @@ func TestRouterBudgetStorageMount(t *testing.T) {
 	}
 }
 
-func TestRouterBudgetIsInstalledRouterEnv(t *testing.T) {
-	saveRouterBudgetGlobals(t)
-	tmp := t.TempDir()
-	missingFile := filepath.Join(tmp, "missing")
-	openwrtFile := filepath.Join(tmp, "openwrt_release")
-	if err := os.WriteFile(openwrtFile, []byte("DISTRIB_ID='OpenWrt'\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	initFile := filepath.Join(tmp, "homelab-agent.init")
-	if err := os.WriteFile(initFile, []byte("procd_set_param command /usr/local/bin/homelab-agent -data /srv/lab/agent\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	cases := []struct {
-		name       string
-		envMode    string
-		openwrt    string
-		initScript string
-		dataDir    string
-		want       bool
-	}{
-		{
-			name:       "HOMELAB_ROUTER_MODE=1 enables router mode",
-			envMode:    "1",
-			openwrt:    missingFile,
-			initScript: missingFile,
-			dataDir:    "/srv/any",
-			want:       true,
-		},
-		{
-			name:       "openwrt_release file present",
-			envMode:    "",
-			openwrt:    openwrtFile,
-			initScript: missingFile,
-			dataDir:    "/srv/any",
-			want:       true,
-		},
-		{
-			name:       "init script -data matches dataDir",
-			envMode:    "",
-			openwrt:    missingFile,
-			initScript: initFile,
-			dataDir:    "/srv/lab/agent/",
-			want:       true,
-		},
-		{
-			name:       "init script -data mismatches dataDir",
-			envMode:    "",
-			openwrt:    missingFile,
-			initScript: initFile,
-			dataDir:    "/srv/lab/other",
-			want:       false,
-		},
-		{
-			name:       "dev host without env openwrt or init script",
-			envMode:    "0",
-			openwrt:    missingFile,
-			initScript: missingFile,
-			dataDir:    "/srv/lab/agent",
-			want:       false,
-		},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("HOMELAB_ROUTER_MODE", tc.envMode)
-			routerOpenWrtRelease = tc.openwrt
-			routerInitScriptPath = tc.initScript
-			if got := isInstalledRouterEnv(tc.dataDir); got != tc.want {
-				t.Fatalf("isInstalledRouterEnv(%q) = %v, want %v", tc.dataDir, got, tc.want)
-			}
-		})
-	}
-}
-
+// routerInitScript writes a homelab-agent init script that starts the service on dataDir.
 func TestRouterBudgetVolumeReady(t *testing.T) {
 	saveRouterBudgetGlobals(t)
 	tmp := t.TempDir()
@@ -288,10 +214,8 @@ func TestRouterBudgetVolumeReady(t *testing.T) {
 type prepareRouterScenario struct {
 	name            string
 	goos            string
-	exe             string
-	exeErr          error
 	envRouterMode   string
-	initScript      string
+	serviceBinary   bool
 	dataDir         string
 	mounted         map[string]bool
 	enterErr        error
@@ -299,19 +223,18 @@ type prepareRouterScenario struct {
 	wantInstalled   bool
 	wantEnterCalled bool
 	wantMaxProcs    int
-	wantWarnLog     bool
 }
 
-func runPrepareRouterScenario(t *testing.T, missingFile string, tc prepareRouterScenario) {
+func runPrepareRouterScenario(t *testing.T, tc prepareRouterScenario) {
 	t.Helper()
 	saveRouterBudgetGlobals(t)
 	installedRouter = false
 	routerDataDir = "/var/lib/homelab-agent"
 	setActiveSite(config.Default())
 	routerGOOS = tc.goos
-	routerExecutable = func() (string, error) { return tc.exe, tc.exeErr }
-	routerOpenWrtRelease = missingFile
-	routerInitScriptPath = tc.initScript
+	if tc.serviceBinary {
+		routerExecutable = func() (string, error) { return "/usr/local/bin/homelab-agent", nil }
+	}
 	routerMountedPathsFn = func() map[string]bool { return tc.mounted }
 	t.Setenv("HOMELAB_ROUTER_MODE", tc.envRouterMode)
 	t.Setenv("GOMAXPROCS", "")
@@ -330,11 +253,6 @@ func runPrepareRouterScenario(t *testing.T, missingFile string, tc prepareRouter
 		return n
 	}
 
-	var logBuf bytes.Buffer
-	origOut := log.Writer()
-	log.SetOutput(&logBuf)
-	defer log.SetOutput(origOut)
-
 	err := prepareRouter(Config{DataDir: tc.dataDir})
 	if tc.wantErrSubstr != "" {
 		if err == nil || !strings.Contains(err.Error(), tc.wantErrSubstr) {
@@ -346,20 +264,24 @@ func runPrepareRouterScenario(t *testing.T, missingFile string, tc prepareRouter
 	if installedRouter != tc.wantInstalled {
 		t.Fatalf("installedRouter = %v, want %v", installedRouter, tc.wantInstalled)
 	}
+	if !tc.wantInstalled {
+		startRouterWorker(func(func()) { t.Fatal("rescue, policy6 or guardian worker enabled") }, func() {})
+		w := httptest.NewRecorder()
+		gatewayStorageRoutes{deps: confirmedRouterRequest{}}.handleSambaSharesPost(w, httptest.NewRequest("POST", "/", strings.NewReader(`{"action":"create","name":"fixture"}`)))
+		if w.Code != http.StatusServiceUnavailable {
+			t.Fatalf("Samba status %d", w.Code)
+		}
+	}
 	if enterCalled != tc.wantEnterCalled {
 		t.Fatalf("enterBudget called = %v, want %v", enterCalled, tc.wantEnterCalled)
 	}
 	if maxProcsGot != tc.wantMaxProcs {
 		t.Fatalf("GOMAXPROCS set = %d, want %d", maxProcsGot, tc.wantMaxProcs)
 	}
-	if tc.wantWarnLog && !strings.Contains(logBuf.String(), "WARN: site.json missing or omits routerDataDir") {
-		t.Fatalf("expected WARN log, got %q", logBuf.String())
-	}
 }
 
 func TestRouterBudgetPrepareRouter(t *testing.T) {
 	tmp := t.TempDir()
-	missingFile := filepath.Join(tmp, "missing")
 
 	siteDir := filepath.Join(tmp, "site-present")
 	if err := os.MkdirAll(siteDir, 0o700); err != nil {
@@ -375,21 +297,24 @@ func TestRouterBudgetPrepareRouter(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	initMatch := filepath.Join(tmp, "init-match")
-	if err := os.WriteFile(initMatch, []byte("procd_set_param command /usr/local/bin/homelab-agent -data "+noSiteDir+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	initMismatch := filepath.Join(tmp, "init-mismatch")
-	if err := os.WriteFile(initMismatch, []byte("procd_set_param command /usr/local/bin/homelab-agent -data /srv/different/dir\n"), 0o600); err != nil {
-		t.Fatal(err)
+	// optDir is an <root>/opt/homelab-os/data whose site.json names it as routerDataDir.
+	optDir := func(routerMode string) string {
+		dir := filepath.Join(t.TempDir(), "opt", "homelab-os", "data")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		body := `{` + routerMode + `"storageMounts":{"routerDataDir":"` + dir + `"}}`
+		if err := os.WriteFile(filepath.Join(dir, "site.json"), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return dir
 	}
 
 	cases := []prepareRouterScenario{
 		{
 			name:            "a) site.json present with routerDataDir and mounted storage",
 			goos:            "linux",
-			exe:             "/usr/local/bin/homelab-agent",
-			initScript:      missingFile,
+			serviceBinary:   true,
 			dataDir:         siteDir,
 			mounted:         map[string]bool{"/srv/lab-primary": true},
 			wantInstalled:   true,
@@ -399,74 +324,25 @@ func TestRouterBudgetPrepareRouter(t *testing.T) {
 		{
 			name:          "a2) site.json present but primaryMount unmounted refuses start",
 			goos:          "linux",
-			exe:           "/usr/local/bin/homelab-agent",
-			initScript:    missingFile,
+			serviceBinary: true,
 			dataDir:       siteDir,
 			mounted:       map[string]bool{},
 			wantErrSubstr: "not mounted",
 		},
 		{
-			name:            "b) site.json missing + HOMELAB_ROUTER_MODE=1 preserves router protection",
-			goos:            "linux",
-			exe:             "/usr/local/bin/homelab-agent",
-			envRouterMode:   "1",
-			initScript:      missingFile,
-			dataDir:         noSiteDir,
-			mounted:         map[string]bool{},
-			wantInstalled:   true,
-			wantEnterCalled: true,
-			wantMaxProcs:    2,
-			wantWarnLog:     true,
+			name: "matching directory with trailing slash", goos: "linux", serviceBinary: true,
+			dataDir: siteDir + "/", mounted: map[string]bool{"/srv/lab-primary": true},
+			wantInstalled: true, wantEnterCalled: true, wantMaxProcs: 2,
 		},
-		{
-			name:            "c1) site.json missing + init script -data matching",
-			goos:            "linux",
-			exe:             "/usr/local/bin/homelab-agent",
-			initScript:      initMatch,
-			dataDir:         noSiteDir,
-			mounted:         map[string]bool{},
-			wantInstalled:   true,
-			wantEnterCalled: true,
-			wantMaxProcs:    2,
-			wantWarnLog:     true,
-		},
-		{
-			name:       "c2) site.json missing + init script -data mismatching skips router mode",
-			goos:       "linux",
-			exe:        "/usr/local/bin/homelab-agent",
-			initScript: initMismatch,
-			dataDir:    noSiteDir,
-			mounted:    map[string]bool{},
-		},
-		{
-			name:       "d1) non-router dev host (darwin)",
-			goos:       "darwin",
-			exe:        "/usr/local/bin/homelab-agent",
-			initScript: missingFile,
-			dataDir:    siteDir,
-			mounted:    map[string]bool{"/srv/lab-primary": true},
-		},
-		{
-			name:       "d2) non-router dev binary path on linux",
-			goos:       "linux",
-			exe:        "/tmp/go-build/homelab-agent",
-			initScript: missingFile,
-			dataDir:    siteDir,
-			mounted:    map[string]bool{"/srv/lab-primary": true},
-		},
-		{
-			name:          "executable error propagates",
-			goos:          "linux",
-			exeErr:        errors.New("exe lookup failed"),
-			initScript:    missingFile,
-			dataDir:       siteDir,
-			wantErrSubstr: "exe lookup failed",
-		},
+		{name: "environment cannot bind arbitrary data", goos: "linux", serviceBinary: true, envRouterMode: "1", dataDir: noSiteDir},
+		{name: "matching data alone", goos: "linux", dataDir: optDir("")},
+		{name: "routerMode cannot enable installed features", goos: "linux", dataDir: optDir(`"routerMode":true,`)},
+		{name: "environment cannot enable installed features", goos: "linux", envRouterMode: "1", dataDir: optDir("")},
+		{name: "non-linux", goos: "darwin", serviceBinary: true, dataDir: siteDir},
 		{
 			name:            "enterBudget failure propagates without setting installedRouter",
 			goos:            "linux",
-			exe:             "/usr/local/bin/homelab-agent",
-			initScript:      missingFile,
+			serviceBinary:   true,
 			dataDir:         siteDir,
 			mounted:         map[string]bool{"/srv/lab-primary": true},
 			enterErr:        errors.New("cgroup write failed"),
@@ -477,9 +353,42 @@ func TestRouterBudgetPrepareRouter(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			runPrepareRouterScenario(t, missingFile, tc)
+			runPrepareRouterScenario(t, tc)
 		})
 	}
+}
+
+func TestRouterBudgetPrepareRouterWarnsOnMismatch(t *testing.T) {
+	var logs bytes.Buffer
+	defer log.SetOutput(log.Writer())
+	log.SetOutput(&logs)
+	dir := t.TempDir()
+	runPrepareRouterScenario(t, prepareRouterScenario{goos: "linux", serviceBinary: true, dataDir: dir})
+	for _, want := range []string{"WARN", dir, "/var/lib/homelab-agent"} {
+		if !strings.Contains(logs.String(), want) {
+			t.Fatalf("missing %q in log %q", want, logs.String())
+		}
+	}
+}
+
+// An /opt install outside router mode still loads the read-only data named in site.json.
+func TestOptInstallStartsCountryDB(t *testing.T) {
+	saveRouterBudgetGlobals(t)
+	installedRouter = false
+	a := rhcNewAgent(t, "")
+	if a.life.cfg.DataDir == routerDataDir {
+		t.Fatal("fixture must not use the router data directory")
+	}
+	started := make(chan struct{})
+	a.sub.traffic.watchCountryDB = func(context.Context) { close(started) }
+	a.life.cancel() // the other workers stop at once
+	a.startBackgroundWorkers()
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("country database loader not started")
+	}
+	a.life.workers.Wait()
 }
 
 func TestRouterBudgetEnterBudget(t *testing.T) {
@@ -524,3 +433,7 @@ func TestRouterBudgetEnterBudget(t *testing.T) {
 		}
 	})
 }
+
+type confirmedRouterRequest struct{ gatewayRoutesDeps }
+
+func (confirmedRouterRequest) Confirmed(*http.Request, string, string) bool { return true }

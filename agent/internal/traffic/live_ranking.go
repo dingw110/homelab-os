@@ -44,7 +44,7 @@ func (h *topRows[T]) sorted() []T {
 	return h.rows
 }
 func compareFlow(a, b model.MihomoFlow) int {
-	return cmp.Or(cmp.Compare(a.DownloadMB+a.UploadMB, b.DownloadMB+b.UploadMB), cmp.Compare(b.ID, a.ID))
+	return cmp.Or(cmp.Compare(a.TotalBytes, b.TotalBytes), cmp.Compare(b.ID, a.ID))
 }
 func CompareDomain(a, b model.MihomoDomainStat) int {
 	return cmp.Or(cmp.Compare(a.DownGB+a.UpGB, b.DownGB+b.UpGB), cmp.Compare(a.Connections, b.Connections), cmp.Compare(b.Domain, a.Domain))
@@ -66,6 +66,8 @@ type LiveConnection struct {
 		Host            string         `json:"host"`
 		DestinationIP   string         `json:"destinationIP"`
 		DestinationPort ConnectionPort `json:"destinationPort"`
+		// The address dialled: the server itself for DIRECT, the node when proxied.
+		RemoteDestination string `json:"remoteDestination"`
 	} `json:"metadata"`
 }
 

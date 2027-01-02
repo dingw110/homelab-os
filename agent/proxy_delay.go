@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"homelab-agent/internal/ops"
 	"io"
 	"net/http"
 	"net/url"
@@ -161,4 +162,43 @@ func (a *Agent) testDelays(ctx context.Context, group string) (map[string]int, i
 	}
 	wg.Wait()
 	return merged, failed
+}
+
+// Read-only probes must not follow redirects or fall back to provider health checks.
+func (a *Agent) probeLeaf(ctx context.Context, name string) (int, bool) {
+	if strings.TrimSpace(name) == "" || name == "." || name == ".." || strings.ContainsAny(name, "/%\\") {
+		return 0, false
+	}
+	client := *a.life.httpClient
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	client.Timeout = 5 * time.Second
+	cfg := a.oh().Mihomo
+	cfg.HTTPClient = &client
+	path := "/proxies/" + url.PathEscape(name)
+	get := func(suffix string, out any) bool {
+		resp, err := ops.MihomoReqCtx(ctx, cfg, http.MethodGet, path+suffix, nil)
+		if err != nil {
+			return false
+		}
+		defer resp.Body.Close()
+		return resp.StatusCode == 200 && json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(out) == nil
+	}
+	var p struct {
+		Name, Type string
+		All, Now   json.RawMessage
+	}
+	if !get("", &p) || p.Name != name || p.All != nil || p.Now != nil {
+		return 0, false
+	}
+	// Fail closed for unknown adapter types, even when group metadata is missing.
+	switch strings.ToLower(p.Type) {
+	case "shadowsocks", "shadowsocksr", "socks5", "http", "vmess", "vless", "trojan", "snell", "hysteria", "hysteria2", "wireguard", "tuic", "ssh", "mieru", "anytls":
+	default:
+		return 0, false
+	}
+	var result struct{ Delay int }
+	if !get("/delay?url="+url.QueryEscape("http://www.gstatic.com/generate_204")+"&timeout=4500", &result) {
+		return 0, true
+	}
+	return result.Delay, true
 }

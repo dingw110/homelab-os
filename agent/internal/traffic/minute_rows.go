@@ -6,7 +6,7 @@ type minuteRow struct {
 	down, up                          uint64
 	conns                             uint32
 	group, key, egress, detail, proto uint16
-	proxy                             bool
+	proxy, mixed                      bool
 }
 
 type minuteRows struct {
@@ -33,7 +33,7 @@ func FreezeMinute(b *TrafficMinuteBucket) *TrafficMinuteBucket {
 	}
 	domains := func(list []minuteRow, group string, dm map[string]*DomainBucketStat) []minuteRow {
 		for host, d := range dm {
-			list = append(list, minuteRow{group: id(group), key: id(host), down: d.Down, up: d.Up, conns: d.Conns, egress: id(d.Egress), detail: id(d.Rule), proto: id(d.Country), proxy: d.IsProxy})
+			list = append(list, minuteRow{group: id(group), key: id(host), down: d.Down, up: d.Up, conns: d.Conns, egress: id(d.Egress), detail: id(d.Rule), proto: id(d.Country), proxy: d.IsProxy, mixed: d.Mixed})
 		}
 		return list
 	}
@@ -54,11 +54,11 @@ func FreezeMinute(b *TrafficMinuteBucket) *TrafficMinuteBucket {
 	}
 	rows.destinations = make([]minuteRow, 0, len(b.DstIPs))
 	for ip, d := range b.DstIPs {
-		rows.destinations = append(rows.destinations, minuteRow{key: id(ip), down: d.Down, up: d.Up, conns: d.Conns, egress: id(d.Egress), detail: id(d.Host), proto: id(d.Proto), proxy: d.IsProxy})
+		rows.destinations = append(rows.destinations, minuteRow{key: id(ip), down: d.Down, up: d.Up, conns: d.Conns, egress: id(d.Egress), detail: id(d.Host), proto: id(d.Proto), proxy: d.IsProxy, mixed: d.Mixed})
 	}
 	rows.rules = make([]minuteRow, 0, len(b.Rules))
 	for key, r := range b.Rules {
-		rows.rules = append(rows.rules, minuteRow{key: id(key), down: r.Down, up: r.Up, conns: r.Conns, egress: id(r.Egress), proxy: r.IsProxy})
+		rows.rules = append(rows.rules, minuteRow{key: id(key), down: r.Down, up: r.Up, conns: r.Conns, egress: id(r.Egress), proxy: r.IsProxy, mixed: r.Mixed})
 	}
 	// Legacy input might exceed today's acquisition limits. Preserve the
 	// original representation instead of publishing wrapped indices.
@@ -125,7 +125,7 @@ func (v *minuteView) read(b *TrafficMinuteBucket, clients map[string]bool, proxy
 		*x = *NewActiveBucket(0)
 	}
 	x.MinuteUnix = b.MinuteUnix
-	x.Countries = b.Countries
+	x.Countries, x.Classes = b.Countries, b.Classes
 	x.ProxyDown, x.ProxyUp, x.DirectDown, x.DirectUp = b.ProxyDown, b.ProxyUp, b.DirectDown, b.DirectUp
 	x.Conns, x.TCPConns, x.UDPConns = b.Conns, b.TCPConns, b.UDPConns
 	x.DomainsTruncated = b.DomainsTruncated
@@ -140,7 +140,7 @@ func (v *minuteView) read(b *TrafficMinuteBucket, clients map[string]bool, proxy
 	v.domains = scratchSlice(v.domains, len(rows.domains)+len(rows.clientDomains)+len(rows.proxyDomains))
 	i := 0
 	put := func(m map[string]*DomainBucketStat, r minuteRow) {
-		v.domains[i] = DomainBucketStat{Down: r.down, Up: r.up, Conns: r.conns, Egress: names[r.egress], Rule: names[r.detail], Country: names[r.proto], IsProxy: r.proxy}
+		v.domains[i] = DomainBucketStat{Down: r.down, Up: r.up, Conns: r.conns, Egress: names[r.egress], Rule: names[r.detail], Country: names[r.proto], IsProxy: r.proxy, Mixed: r.mixed}
 		m[names[r.key]] = &v.domains[i]
 		i++
 	}
@@ -150,12 +150,12 @@ func (v *minuteView) read(b *TrafficMinuteBucket, clients map[string]bool, proxy
 		}
 		v.dst = scratchSlice(v.dst, len(rows.destinations))
 		for j, r := range rows.destinations {
-			v.dst[j] = DstIPBucketStat{Down: r.down, Up: r.up, Conns: r.conns, Egress: names[r.egress], Host: names[r.detail], Proto: names[r.proto], IsProxy: r.proxy}
+			v.dst[j] = DstIPBucketStat{Down: r.down, Up: r.up, Conns: r.conns, Egress: names[r.egress], Host: names[r.detail], Proto: names[r.proto], IsProxy: r.proxy, Mixed: r.mixed}
 			x.DstIPs[names[r.key]] = &v.dst[j]
 		}
 		v.rules = scratchSlice(v.rules, len(rows.rules))
 		for j, r := range rows.rules {
-			v.rules[j] = RuleBucketStat{Down: r.down, Up: r.up, Conns: r.conns, Egress: names[r.egress], IsProxy: r.proxy}
+			v.rules[j] = RuleBucketStat{Down: r.down, Up: r.up, Conns: r.conns, Egress: names[r.egress], IsProxy: r.proxy, Mixed: r.mixed}
 			x.Rules[names[r.key]] = &v.rules[j]
 		}
 	}

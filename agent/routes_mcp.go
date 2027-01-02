@@ -13,6 +13,10 @@ func (h mcpRoutes) register(mux *http.ServeMux) {
 }
 
 func (h mcpRoutes) handleMCP(w http.ResponseWriter, r *http.Request) {
+	if !h.a.siteConfig().MCPEnabled {
+		http.NotFound(w, r)
+		return
+	}
 	srv := &mcp.Server{
 		Version: AgentVersion,
 		Backend: aiBackend(h),

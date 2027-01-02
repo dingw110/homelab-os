@@ -79,7 +79,7 @@ func (r observeRoutes) register(mux *http.ServeMux) {
 		health:      health,
 		pinger:      pinger,
 		rewrites:    rewrites,
-		mihomoSync:  rewrites.writable && os.Getenv("HOMELAB_DNS_REWRITES_MIHOMO") == "on",
+		mihomoSync:  !a.siteConfig().IsProxyReadOnly() && rewrites.writable && os.Getenv("HOMELAB_DNS_REWRITES_MIHOMO") == "on",
 		archiveSlot: make(chan struct{}, 1), // One archive pass at a time, separate from the two analytics slots.
 	}
 	if a.life.ctx != nil && a.sub.traffic != nil {
@@ -420,6 +420,9 @@ func (h *observeHandler) handleNikkiDNSRewrites(w http.ResponseWriter, r *http.R
 	a := h.agent
 	if r.Method != http.MethodPost {
 		writeAPIError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
+		return
+	}
+	if a.rejectProxyWrite(w) {
 		return
 	}
 	if !h.mihomoSync {

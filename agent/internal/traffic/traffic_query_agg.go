@@ -12,35 +12,28 @@ import (
 )
 
 type shortWindowAcc struct {
-	scope            string
-	proxyFilter      string
-	deviceRequested  bool
-	isDeviceSlim     bool
-	deviceMatchKeys  map[string]bool
-	ipToMac          map[string]string
-	macToIPv4        map[string]string
-	stepSec          int64
-	slotMap          map[int64]*TrafficTimelinePoint
-	timelineOrder    []int64
-	insights         *insights.AppInsightsAggregator
-	totalProxyDown   uint64
-	totalProxyUp     uint64
-	totalDirectDown  uint64
-	totalDirectUp    uint64
-	totalConns       uint32
-	tcpConns         uint32
-	udpConns         uint32
-	domainsTruncated bool
-	minSeenUnix      int64
-	maxSeenUnix      int64
-	matchedBuckets   int
-	domAgg           map[string]*DomainBucketStat
-	cliAgg           map[string]*ClientBucketStat
-	cliMac           map[string]string
-	prxAgg           map[string]*ProxyBucketStat
-	rulAgg           map[string]*RuleBucketStat
-	regions          CountryStats
-	dipAgg           map[string]*DstIPBucketStat
+	scope           string
+	proxyFilter     string
+	deviceRequested bool
+	isDeviceSlim    bool
+	deviceMatchKeys map[string]bool
+	ipToMac         map[string]string
+	macToIPv4       map[string]string
+	stepSec         int64
+	slotMap         map[int64]*TrafficTimelinePoint
+	timelineOrder   []int64
+	insights        *insights.AppInsightsAggregator
+	total           periodTotals
+	minSeenUnix     int64
+	maxSeenUnix     int64
+	matchedBuckets  int
+	domAgg          map[string]*DomainBucketStat
+	cliAgg          map[string]*ClientBucketStat
+	cliMac          map[string]string
+	prxAgg          map[string]*ProxyBucketStat
+	rulAgg          map[string]*RuleBucketStat
+	regions         CountryStats
+	dipAgg          map[string]*DstIPBucketStat
 }
 
 func newShortWindowAcc(startUnix, nowUnix, stepMin int64, scope, proxyFilter string, deviceRequested, isDeviceSlim bool, deviceMatchKeys map[string]bool, ipToMac, macToIPv4 map[string]string, site *config.SiteConfig) *shortWindowAcc {
@@ -113,20 +106,9 @@ func (a *shortWindowAcc) ingestDeviceBucket(bk *TrafficMinuteBucket, slotTs int6
 	for key := range a.deviceMatchKeys {
 		if cs, ok := bk.Clients[key]; ok {
 			bucketHit = true
-			a.totalProxyDown += cs.ProxyDown
-			a.totalProxyUp += cs.ProxyUp
-			a.totalDirectDown += cs.DirectDown
-			a.totalDirectUp += cs.DirectUp
-			a.totalConns += cs.Conns
-			a.tcpConns += cs.TCPConns
-			a.udpConns += cs.UDPConns
-			a.domainsTruncated = a.domainsTruncated || cs.DomainsTruncated
+			a.total.add(*cs)
 			if slot != nil {
-				slot.ProxyDown += cs.ProxyDown
-				slot.ProxyUp += cs.ProxyUp
-				slot.DirectDown += cs.DirectDown
-				slot.DirectUp += cs.DirectUp
-				slot.Conns += cs.Conns
+				slot.add(*cs)
 			}
 		}
 		if cpm, ok := bk.ClientProxies[key]; ok {
@@ -149,23 +131,10 @@ func (a *shortWindowAcc) ingestProxyBucket(bk *TrafficMinuteBucket, slotTs int64
 	bucketHit := false
 	if ps, ok := bk.Proxies[a.proxyFilter]; ok {
 		bucketHit = true
-		if ps.IsProxy {
-			a.totalProxyDown += ps.Down
-			a.totalProxyUp += ps.Up
-		} else {
-			a.totalDirectDown += ps.Down
-			a.totalDirectUp += ps.Up
-		}
-		a.totalConns += ps.Conns
+		v := clientRouteStat(a.proxyFilter, ps.Down, ps.Up, ps.Conns)
+		a.total.add(v)
 		if slot != nil {
-			if ps.IsProxy {
-				slot.ProxyDown += ps.Down
-				slot.ProxyUp += ps.Up
-			} else {
-				slot.DirectDown += ps.Down
-				slot.DirectUp += ps.Up
-			}
-			slot.Conns += ps.Conns
+			slot.add(v)
 		}
 	}
 	// Attribute topClients strictly to clients that actually traversed proxyFilter.
@@ -181,14 +150,7 @@ func (a *shortWindowAcc) ingestProxyBucket(bk *TrafficMinuteBucket, slotTs int64
 				cur = &ClientBucketStat{}
 				a.cliAgg[aggKey] = cur
 			}
-			if cps.IsProxy {
-				cur.ProxyDown += cps.Down
-				cur.ProxyUp += cps.Up
-			} else {
-				cur.DirectDown += cps.Down
-				cur.DirectUp += cps.Up
-			}
-			cur.Conns += cps.Conns
+			cur.add(clientRouteStat(a.proxyFilter, cps.Down, cps.Up, cps.Conns))
 		}
 	}
 	if pdm, ok := bk.ProxyDomains[a.proxyFilter]; ok {
@@ -213,31 +175,18 @@ func (a *shortWindowAcc) ingestGlobalBucket(rawBk, bk *TrafficMinuteBucket, slot
 			cp := *cs
 			a.cliAgg[aggKey] = &cp
 		} else {
-			cur.ProxyDown += cs.ProxyDown
-			cur.ProxyUp += cs.ProxyUp
-			cur.DirectDown += cs.DirectDown
-			cur.DirectUp += cs.DirectUp
-			cur.Conns += cs.Conns
+			cur.add(*cs)
 		}
 	}
 	mergeProxyMap(a.prxAgg, bk.Proxies)
 	if a.scope == "" {
 		a.regions.merge(bk.Countries)
 	}
-	a.totalProxyDown += bk.ProxyDown
-	a.totalProxyUp += bk.ProxyUp
-	a.totalDirectDown += bk.DirectDown
-	a.totalDirectUp += bk.DirectUp
-	a.totalConns += bk.Conns
-	a.domainsTruncated = a.domainsTruncated || bk.DomainsTruncated
-	a.tcpConns += bk.TCPConns
-	a.udpConns += bk.UDPConns
+	v := bk.counters()
+	a.total.add(v)
+	a.total.classes.merge(bk.Classes)
 	if slot != nil {
-		slot.ProxyDown += bk.ProxyDown
-		slot.ProxyUp += bk.ProxyUp
-		slot.DirectDown += bk.DirectDown
-		slot.DirectUp += bk.DirectUp
-		slot.Conns += bk.Conns
+		slot.add(v)
 	}
 	mergeDomainMap(a.domAgg, bk.Domains)
 	if a.insights != nil {
@@ -260,20 +209,7 @@ func (a *shortWindowAcc) ingestGlobalBucket(rawBk, bk *TrafficMinuteBucket, slot
 		}
 	}
 	mergeRuleMap(a.rulAgg, bk.Rules)
-	for k, v := range bk.DstIPs {
-		cur, ok := a.dipAgg[k]
-		if !ok {
-			cp := *v
-			a.dipAgg[k] = &cp
-		} else {
-			cur.Down += v.Down
-			cur.Up += v.Up
-			cur.Conns += v.Conns
-			if cur.Host == "" {
-				cur.Host = v.Host
-			}
-		}
-	}
+	mergeDstIPMap(a.dipAgg, bk.DstIPs)
 }
 
 func (a *shortWindowAcc) addDomainInsightsAndRules(slotTs int64, dm map[string]*DomainBucketStat) {
@@ -284,11 +220,12 @@ func (a *shortWindowAcc) addDomainInsightsAndRules(slotTs int64, dm map[string]*
 		if d.Rule != "" {
 			cur, ok := a.rulAgg[d.Rule]
 			if !ok {
-				a.rulAgg[d.Rule] = &RuleBucketStat{Down: d.Down, Up: d.Up, Conns: d.Conns, Egress: d.Egress, IsProxy: d.IsProxy}
+				a.rulAgg[d.Rule] = &RuleBucketStat{Down: d.Down, Up: d.Up, Conns: d.Conns, Egress: d.Egress, IsProxy: d.IsProxy, Mixed: d.Mixed}
 			} else {
 				cur.Down += d.Down
 				cur.Up += d.Up
 				cur.Conns += d.Conns
+				MergeRoute(&cur.Egress, &cur.IsProxy, &cur.Mixed, d.Egress, d.IsProxy, d.Mixed)
 			}
 		}
 	}
@@ -303,7 +240,7 @@ func (a *shortWindowAcc) buildRankings(resolver *countryResolver, ipNames map[st
 		}
 		topDomains = append(topDomains, TrafficRankRow{
 			Key: k, Down: v.Down, Up: v.Up, Total: tot, Conns: v.Conns,
-			Egress: v.Egress, Rule: v.Rule, Country: v.Country, IsProxy: v.IsProxy,
+			Egress: v.Egress, Rule: v.Rule, Country: v.Country, IsProxy: v.IsProxy, Mixed: v.Mixed,
 		})
 	}
 	topDomains = sortTrimTrafficRows(topDomains, 50)
@@ -330,7 +267,7 @@ func (a *shortWindowAcc) buildRankings(resolver *countryResolver, ipNames map[st
 		}
 		topRules = append(topRules, TrafficRankRow{
 			Key: k, Down: v.Down, Up: v.Up, Total: tot, Conns: v.Conns,
-			Egress: v.Egress, IsProxy: v.IsProxy,
+			Egress: v.Egress, IsProxy: v.IsProxy, Mixed: v.Mixed,
 		})
 	}
 	topRules = sortTrimTrafficRows(topRules, 25)
@@ -340,7 +277,7 @@ func (a *shortWindowAcc) buildRankings(resolver *countryResolver, ipNames map[st
 	if !a.isDeviceSlim {
 		topClients = make([]TrafficRankRow, 0, len(a.cliAgg))
 		for k, v := range a.cliAgg {
-			d, u := v.ProxyDown+v.DirectDown, v.ProxyUp+v.DirectUp
+			d, u := v.Bytes()
 			tot := d + u
 			if tot == 0 && v.Conns == 0 {
 				continue
@@ -351,7 +288,7 @@ func (a *shortWindowAcc) buildRankings(resolver *countryResolver, ipNames map[st
 			}
 			topClients = append(topClients, TrafficRankRow{
 				Key: k, Label: lbl, MAC: a.cliMac[k], Down: d, Up: u, Total: tot, Conns: v.Conns,
-				ProxyBytes: v.ProxyDown + v.ProxyUp,
+				ProxyBytes: v.ProxyDown + v.ProxyUp, IsProxy: v.onlyProxy(), Mixed: v.mixed(),
 			})
 		}
 		topClients = sortTrimTrafficRows(topClients, 25)
@@ -364,7 +301,7 @@ func (a *shortWindowAcc) buildRankings(resolver *countryResolver, ipNames map[st
 			}
 			topDstIps = append(topDstIps, TrafficRankRow{
 				Key: k, Down: v.Down, Up: v.Up, Total: tot, Conns: v.Conns,
-				Egress: v.Egress, Rule: v.Proto, IsProxy: v.IsProxy, Extra: v.Host,
+				Egress: v.Egress, Rule: v.Proto, IsProxy: v.IsProxy, Mixed: v.Mixed, Extra: v.Host,
 			})
 		}
 		topDstIps = sortTrimTrafficRows(topDstIps, 25)
@@ -403,12 +340,6 @@ func enrichTopDomainCountries(topDomains []TrafficRankRow, dipAgg map[string]*Ds
 		}
 		if c := inferDomainCountry(topDomains[i].Key, topDomains[i].Rule, resolver); c != "" {
 			topDomains[i].Country = c
-			continue
-		}
-		if topDomains[i].IsProxy {
-			if c := extractFlagCountry(topDomains[i].Egress); c != "" {
-				topDomains[i].Country = c
-			}
 		}
 	}
 }
@@ -423,17 +354,12 @@ func mergeDomainMap(dst, src map[string]*DomainBucketStat) {
 			cur.Down += v.Down
 			cur.Up += v.Up
 			cur.Conns += v.Conns
-			if cur.Egress == "" {
-				cur.Egress = v.Egress
-			}
+			MergeRoute(&cur.Egress, &cur.IsProxy, &cur.Mixed, v.Egress, v.IsProxy, v.Mixed)
 			if cur.Rule == "" {
 				cur.Rule = v.Rule
 			}
 			if cur.Country == "" {
 				cur.Country = v.Country
-			}
-			if v.IsProxy {
-				cur.IsProxy = true
 			}
 		}
 	}
@@ -469,12 +395,25 @@ func mergeRuleMap(dst, src map[string]*RuleBucketStat) {
 			cur.Down += v.Down
 			cur.Up += v.Up
 			cur.Conns += v.Conns
-			if cur.Egress == "" {
-				cur.Egress = v.Egress
+			MergeRoute(&cur.Egress, &cur.IsProxy, &cur.Mixed, v.Egress, v.IsProxy, v.Mixed)
+		}
+	}
+}
+
+func mergeDstIPMap(dst, src map[string]*DstIPBucketStat) {
+	for k, v := range src {
+		cur, ok := dst[k]
+		if !ok {
+			cp := *v
+			dst[k] = &cp
+		} else {
+			cur.Down += v.Down
+			cur.Up += v.Up
+			cur.Conns += v.Conns
+			if cur.Host == "" {
+				cur.Host = v.Host
 			}
-			if v.IsProxy {
-				cur.IsProxy = true
-			}
+			MergeRoute(&cur.Egress, &cur.IsProxy, &cur.Mixed, v.Egress, v.IsProxy, v.Mixed)
 		}
 	}
 }

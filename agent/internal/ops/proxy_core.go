@@ -7,6 +7,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -64,13 +65,17 @@ func WaitMihomoHealthyDetached(cfg MihomoClientConfig, timeout time.Duration) bo
 }
 
 // RecoverPendingNikkiRollback restores /etc/nikki/mixin.yaml if a previous agent process died mid-transaction.
-func RecoverPendingNikkiRollback(dataDir string, cfg MihomoClientConfig) {
+func RecoverPendingNikkiRollback(dataDir string, cfg MihomoClientConfig, readOnly bool) {
 	if dataDir == "" {
 		return
 	}
 	marker := NikkiPendingRollbackPath(dataDir)
 	origBytes, err := os.ReadFile(marker)
 	if err != nil || len(origBytes) == 0 {
+		return
+	}
+	if readOnly {
+		log.Print("proxyReadOnly: skipping Nikki startup recovery, keeping marker")
 		return
 	}
 	log.Printf("detected unfinished Nikki rules transaction marker %s; restoring backup", marker)
@@ -99,10 +104,13 @@ func FetchMihomoRuleProviders(ctx context.Context, cfg MihomoClientConfig) ([]mo
 	}
 	var p struct {
 		Providers map[string]struct {
-			Name      string `json:"name"`
-			Behavior  string `json:"behavior"`
-			RuleCount int    `json:"ruleCount"`
-			UpdatedAt string `json:"updatedAt"`
+			Name        string `json:"name"`
+			Behavior    string `json:"behavior"`
+			RuleCount   int    `json:"ruleCount"`
+			UpdatedAt   string `json:"updatedAt"`
+			VehicleType string `json:"vehicleType"`
+			Format      string `json:"format"`
+			URL         string `json:"url"`
 		} `json:"providers"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&p); err != nil {
@@ -115,10 +123,13 @@ func FetchMihomoRuleProviders(ctx context.Context, cfg MihomoClientConfig) ([]mo
 			updated = strings.Replace(updated[:16], "T", " ", 1)
 		}
 		list = append(list, model.MihomoRuleProvider{
-			Name:      name,
-			Behavior:  info.Behavior,
-			RuleCount: info.RuleCount,
-			UpdatedAt: updated,
+			Name:        name,
+			Behavior:    info.Behavior,
+			VehicleType: info.VehicleType,
+			Format:      info.Format,
+			SourceHost:  providerHost(info.URL),
+			RuleCount:   info.RuleCount,
+			UpdatedAt:   updated,
 		})
 	}
 	sort.Slice(list, func(i, j int) bool { return list[i].RuleCount > list[j].RuleCount })
@@ -259,23 +270,37 @@ func BuildMihomoTelemetry(sum *traffic.LiveMihomoConnSummary, snap MihomoCachedS
 		mode = "rule"
 	}
 	return model.MihomoTelemetry{
-		Online:           sum.Online,
-		Version:          snap.Version,
-		Mode:             mode,
-		MemoryMB:         memory,
-		MemorySource:     source,
-		Rates:            sum.Rates,
-		ProxyRates:       sum.ProxyRates,
-		ProxyRatePending: sum.ProxyRatePending,
-		Selections:       snap.Selections,
-		Connections:      sum.Connections,
-		ProxyTrafficGB:   sysx.Round2(sum.ProxyBytes / (1024 * 1024 * 1024)),
-		DirectTrafficGB:  sysx.Round2(sum.DirectBytes / (1024 * 1024 * 1024)),
-		ProxyRateMbps:    sum.ProxyRateMbps,
-		DirectRateMbps:   sum.DirectRateMbps,
-		Proxies:          snap.Proxies,
-		Flows:            sum.Flows,
-		DomainStats:      sum.DomainStats,
-		RuleProviders:    snap.RuleProviders,
+		UndeterminedConnections: sum.UndeterminedConnections,
+
+		Online:            sum.Online,
+		ProcessBytes:      sum.ProcessBytes,
+		MihomoConnections: sum.MihomoConnections,
+		ProxyBytes:        sum.ProxyBytes,
+		DirectBytes:       sum.DirectBytes,
+		Version:           snap.Version,
+		Mode:              mode,
+		MemoryMB:          memory,
+		MemorySource:      source,
+		Rates:             sum.Rates,
+		ProxyRates:        sum.ProxyRates,
+		ProxyRatePending:  sum.ProxyRatePending,
+		Selections:        snap.Selections,
+		Connections:       sum.Connections,
+		ProxyTrafficGB:    sysx.Round2(sum.ProxyBytes / (1024 * 1024 * 1024)),
+		DirectTrafficGB:   sysx.Round2(sum.DirectBytes / (1024 * 1024 * 1024)),
+		ProxyRateMbps:     sum.ProxyRateMbps,
+		DirectRateMbps:    sum.DirectRateMbps,
+		Proxies:           snap.Proxies,
+		Flows:             sum.Flows,
+		DomainStats:       sum.DomainStats,
+		RuleProviders:     snap.RuleProviders,
 	}
+}
+
+func providerHost(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return ""
+	}
+	return u.Hostname()
 }

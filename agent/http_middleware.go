@@ -207,6 +207,10 @@ func securityMiddleware(next http.Handler) http.Handler {
 			writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeSiteConfigCorrupt, "站点配置文件损坏，已拒绝访问")
 			return
 		}
+		if r.URL.Path == "/mcp" && !site.MCPEnabled {
+			http.NotFound(w, r)
+			return
+		}
 		// Bound non-upload mutating request bodies to protect router RAM.
 		if r.URL.Path == "/mcp" && (r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodPatch) {
 			r.Body = http.MaxBytesReader(w, r.Body, 256<<10)

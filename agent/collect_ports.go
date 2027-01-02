@@ -90,7 +90,7 @@ func (a *Agent) wanStatusWorker() {
 }
 
 func (a *Agent) refreshWANStatus() {
-	wan := gw.ReadWANStatus(a.life.ctx)
+	wan := gw.ReadWANStatus(a.life.ctx, a.siteConfig())
 	if a.life.ctx.Err() != nil {
 		return
 	}
@@ -141,7 +141,7 @@ func applyPortReads(a *Agent, reads []rawPortRead, present map[string]bool, now 
 	}
 	for _, rd := range reads {
 		linkUp := rd.state == "up"
-		if rd.name == wanPort && wan.Device == "" && rd.state == "unknown" {
+		if rd.name == wanPort && rd.state == "unknown" {
 			linkUp = wan.Up
 		}
 		var rxMbps, txMbps float64
@@ -200,7 +200,9 @@ func applyPortReads(a *Agent, reads []rawPortRead, present map[string]bool, now 
 
 		status := "down"
 		if linkUp {
-			if rd.speed >= 2500 {
+			if !rd.speedOK || rd.speed <= 0 {
+				status = "up"
+			} else if rd.speed >= 2500 {
 				status = "up-2.5g"
 			} else {
 				status = "up-1g"

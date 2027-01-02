@@ -1,12 +1,14 @@
 import { tr } from "../../i18n/index.ts";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import type {
+  LiveClientAuditDomain,
   LiveClientAuditEvent,
   LiveClientAuditResponse,
   LiveClientTimelineSlot,
 } from "../../engine/liveAdapter";
 import { LiveRefresh, pollVisible } from "../../engine/visiblePolling";
 import { fetchDnsQueries, type DnsQueryRow } from "../../components/observe/api";
+import { mergeTone, routeTone, type RouteTone } from "../../lib/routeTone";
 
 export type AuditWindow = "1h" | "6h" | "24h" | "7d" | "30d" | "90d";
 
@@ -20,7 +22,7 @@ export interface AggDomainRow {
   totalBytes: number;
   conns: number;
   egress: string;
-  isProxy: boolean;
+  tone: RouteTone;
   lastSeenLabel: string;
 }
 
@@ -94,6 +96,10 @@ export function dnsResultMeta(result: DnsQueryRow["result"]): { label: string; c
   }
 }
 
+export function domainTone(dom: LiveClientAuditDomain): RouteTone {
+  return routeTone({ egress: dom.e, isProxy: Boolean(dom.p), mixed: dom.mx });
+}
+
 export function aggregateClientDomains(timelineSlots: LiveClientTimelineSlot[]): AggDomainRow[] {
   const byHost = new Map<string, AggDomainRow>();
   for (const slot of timelineSlots) {
@@ -110,7 +116,7 @@ export function aggregateClientDomains(timelineSlots: LiveClientTimelineSlot[]):
           totalBytes: addDown + addUp,
           conns: dom.c || 0,
           egress: dom.e || "",
-          isProxy: Boolean(dom.p),
+          tone: domainTone(dom),
           lastSeenLabel: slot.label,
         });
       } else {
@@ -119,7 +125,7 @@ export function aggregateClientDomains(timelineSlots: LiveClientTimelineSlot[]):
         cur.totalBytes += addDown + addUp;
         cur.conns += dom.c || 0;
         if (!cur.egress && dom.e) cur.egress = dom.e;
-        if (dom.p) cur.isProxy = true;
+        cur.tone = mergeTone(cur.tone, domainTone(dom));
       }
     }
   }

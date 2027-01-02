@@ -46,12 +46,13 @@ func SyncSealedBucket(h Host, bk *traffic.TrafficMinuteBucket) error {
 	}
 
 	clients, flows, countries := ConvertMinuteBucketForStore(bk, ipToMac, macToIPv4)
-	if len(clients) == 0 && len(flows) == 0 && len(countries) == 0 {
+	dims := minuteDims(bk)
+	if len(clients)+len(flows)+len(countries)+len(dims) == 0 {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(h.baseCtx(), 5*time.Second)
 	defer cancel()
-	if err := h.DB.UpsertTrafficBatch(ctx, clients, flows, countries); err != nil {
+	if err := h.DB.UpsertTrafficBatch(ctx, clients, flows, countries, dims...); err != nil {
 		log.Printf("sqlite sync minute %d: %v", bk.MinuteUnix, err)
 		return err
 	}
@@ -77,6 +78,8 @@ func ConvertMinuteBucketForStore(bk *traffic.TrafficMinuteBucket, ipToMac, macTo
 			ProxyUp:     st.ProxyUp,
 			DirectDown:  st.DirectDown,
 			DirectUp:    st.DirectUp,
+			OtherDown:   st.OtherDown,
+			OtherUp:     st.OtherUp,
 			Conns:       st.Conns,
 			TCPConns:    st.TCPConns,
 			UDPConns:    st.UDPConns,
@@ -99,6 +102,7 @@ func ConvertMinuteBucketForStore(bk *traffic.TrafficMinuteBucket, ipToMac, macTo
 				Proxy:       st.Egress,
 				Rule:        st.Rule,
 				IsProxy:     st.IsProxy,
+				Mixed:       st.Mixed,
 				DownBytes:   st.Down,
 				UpBytes:     st.Up,
 				Conns:       st.Conns,
@@ -106,23 +110,7 @@ func ConvertMinuteBucketForStore(bk *traffic.TrafficMinuteBucket, ipToMac, macTo
 		}
 	}
 
-	countries := make([]store.CountryTrafficRow, 0, len(bk.Countries))
-	for cc, cs := range bk.Countries {
-		if cc == "" {
-			continue
-		}
-		countries = append(countries, store.CountryTrafficRow{
-			Granularity: store.GranularityMinute,
-			Ts:          bk.MinuteUnix,
-			Country:     cc,
-			DirectBytes: cs.Direct,
-			ProxyBytes:  cs.Proxy,
-			DownBytes:   cs.Down,
-			UpBytes:     cs.Up,
-			Conns:       uint32(cs.Conns),
-		})
-	}
-	return clients, flows, countries
+	return clients, flows, countryRows(store.GranularityMinute, bk.MinuteUnix, bk.Countries)
 }
 
 func SyncClientEvents(h Host, evs []traffic.ClientEvent) {
@@ -439,8 +427,9 @@ func foldLiveMinuteIntoThroughput(h Host, resp *store.ClientThroughputResponse, 
 		}
 		rmac, rip := ResolveClientKeyAndIP(rawKey, ipToMac, macToIPv4)
 		if store.CanonicalClientKey(rmac, rip) == targetKey {
-			addDown += st.ProxyDown + st.DirectDown
-			addUp += st.ProxyUp + st.DirectUp
+			down, up := st.Bytes()
+			addDown += down
+			addUp += up
 			addProxy += st.ProxyDown + st.ProxyUp
 			addDirect += st.DirectDown + st.DirectUp
 			addConns += st.Conns
@@ -453,6 +442,7 @@ func foldLiveMinuteIntoThroughput(h Host, resp *store.ClientThroughputResponse, 
 	}
 	last := &resp.Points[len(resp.Points)-1]
 	if curTs >= last.Ts && curTs < last.Ts+int64(resp.StepSec) {
+		resp.HasData = true
 		last.DownBytes += addDown
 		last.UpBytes += addUp
 		last.ProxyBytes += addProxy

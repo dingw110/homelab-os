@@ -1,6 +1,7 @@
 // Domain brand glyphs
 import { tr } from "../../i18n/index.ts";
 import { isPrivateDomain } from "../../engine/appCategory.ts";
+import { ROUTE_COLOR, type RouteTone } from "../../lib/routeTone.ts";
 
 export interface DomainBrandInfo {
   id: string;
@@ -69,21 +70,19 @@ export function resolveDomainBrand(rawHost: string): DomainBrandInfo | null {
 
 export function DomainBrandIcon({
   host,
-  isProxy,
+  tone,
   size = 14,
 }: {
   host: string;
-  isProxy?: boolean;
+  tone: RouteTone;
   size?: number;
 }) {
   const brand = resolveDomainBrand(host);
   if (!brand) {
     return (
       <span
-        className={`inline-block shrink-0 rounded-full ${
-          isProxy ? "bg-[var(--u5-blue)]" : "bg-[var(--u5-ok)]"
-        }`}
-        style={{ width: Math.max(6, Math.round(size * 0.45)), height: Math.max(6, Math.round(size * 0.45)) }}
+        className="inline-block shrink-0 rounded-full"
+        style={{ width: Math.max(6, Math.round(size * 0.45)), height: Math.max(6, Math.round(size * 0.45)), background: ROUTE_COLOR[tone] }}
       />
     );
   }

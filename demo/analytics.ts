@@ -22,6 +22,26 @@ const COUNTRIES: Record<string, [direct: number, proxy: number, conns: number]> 
 
 const RULES = [...new Map(DOMAINS.filter((d) => d[3] !== "cn").map(([, group, , set]) => [set, group]))].map(([set, group], i) => [set, group, 0.16 / (1 + i * 0.6)] as const);
 
+interface Moved { down: number; up: number; conns: number }
+const part = (m: Moved, share: number): Moved => ({ down: Math.round(m.down * share), up: Math.round(m.up * share), conns: Math.round(m.conns * share) });
+
+/** Splits the period by final exit. The rows add up to its totals. */
+function byRoute(direct: Moved, proxy: Moved, moved: Moved) {
+  const row = (id: string, m: Moved, group?: string) => ({ id, group, down: m.down, up: m.up, total: m.down + m.up, conns: id === "shortlived" ? undefined : m.conns });
+  const less = (m: Moved, used: Moved[]): Moved => used.reduce((a, u) => ({ down: a.down - u.down, up: a.up - u.up, conns: a.conns - u.conns }), m);
+  const bypass = part(direct, 0.22);
+  const lanes = ([[LANES.DEV, 0.4], [LANES.VIDEO, 0.35], [LANES.DEFAULT, 0.15]] as const).filter(([group]) => egressOf(group) !== "DIRECT").map(([group, share]) => [group, part(proxy, share)] as const);
+  const rest = less(proxy, lanes.map(([, m]) => m));
+  const other = { blocked: { down: 0, up: Math.round(moved.up * 0.001), conns: Math.round(moved.conns * 0.02) }, undetermined: { down: 0, up: 0, conns: 0 }, unsourced: part(moved, 0.003), shortlived: { ...part(moved, 0.006), conns: 0 } };
+  return {
+    other: Object.values(other).reduce((a, m) => ({ down: a.down + m.down, up: a.up + m.up, conns: a.conns + m.conns })),
+    routes: [
+      row("clash", less(direct, [bypass])), row("bypass", bypass), ...lanes.map(([group, m]) => row("exit", m, group)),
+      row("exit", rest, regionName("hk")), ...Object.entries(other).map(([id, m]) => row(id, m)),
+    ],
+  };
+}
+
 export function traffic(q: URLSearchParams): Record<string, unknown> {
   const ts = Date.now();
   const win = WINDOWS[q.get("window") ?? ""] ? q.get("window")! : "1h";
@@ -36,7 +56,15 @@ export function traffic(q: URLSearchParams): Record<string, unknown> {
     };
   });
   const sum = (k: "proxyDown" | "proxyUp" | "directDown" | "directUp" | "conns"): number => timeline.reduce((a, r) => a + r[k], 0);
-  const down = sum("proxyDown") + sum("directDown"), up = sum("proxyUp") + sum("directUp"), total = down + up;
+  const direct: Moved = { down: sum("directDown"), up: sum("directUp"), conns: Math.round(sum("conns") * 0.6) };
+  const proxy: Moved = { down: sum("proxyDown"), up: sum("proxyUp"), conns: Math.round(sum("conns") * 0.4) };
+  const { other, routes } = byRoute(direct, proxy, { down: direct.down + proxy.down, up: direct.up + proxy.up, conns: sum("conns") });
+  const down = proxy.down + direct.down + other.down, up = proxy.up + direct.up + other.up, total = down + up;
+  // Part of either side has no known region, as on a real gateway.
+  const located = ([d, p, c]: [direct: number, proxy: number, conns: number]) => {
+    const near = part(direct, d / 58), far = part(proxy, p / 45), directConns = Math.round((direct.conns * c * (d / (d + p))) / 180), proxyConns = Math.round((proxy.conns * c * (p / (d + p))) / 290);
+    return { direct: near.down + near.up, proxy: far.down + far.up, down: near.down + far.down, up: near.up + far.up, conns: directConns + proxyConns, directConns, proxyConns };
+  };
   const rank = (key: string, share: number, upShare: number, o: Record<string, unknown> = {}): Record<string, unknown> => ({
     key, down: Math.round(total * share * (1 - upShare)), up: Math.round(total * share * upShare), total: Math.round(total * share), conns: Math.max(1, Math.round(sum("conns") * share)), ...o,
   });
@@ -45,7 +73,7 @@ export function traffic(q: URLSearchParams): Record<string, unknown> {
   const all = devices.reduce((a, d) => a + weight(d), 0);
   const topClients = devices.filter((d) => weight(d) > 0.02).sort((a, b) => weight(b) - weight(a)).slice(0, 25).map((d) => {
     const share = weight(d) / all;
-    return rank(d.ip, share, d.up / (d.up + d.down), { label: d.name, mac: d.mac, isProxy: false, proxyBytes: Math.round(total * share * 0.44) });
+    return rank(d.ip, share, d.up / (d.up + d.down), { label: d.name, mac: d.mac, isProxy: false, mixed: true, proxyBytes: Math.round(total * share * 0.44) });
   });
   const topDomains = DOMAINS.map(([domain, group, country, set], i) => {
     const egress = egressOf(group);
@@ -69,12 +97,14 @@ export function traffic(q: URLSearchParams): Record<string, unknown> {
   const cat = CATEGORIES.reduce((a, c) => a + c[3], 0);
   return {
     ok: true, window: win, clientFilter: "", macFilter: "", matchedIps: [], proxyFilter: "", dataSince: "", dataUntil: "", bucketCount: n,
-    countries: Object.fromEntries(Object.entries(COUNTRIES).map(([k, [d, p, c]]) => [k, { direct: (total * d) / 100, proxy: (total * p) / 100, down: (total * (d + p) * 0.9) / 100, up: (total * (d + p) * 0.1) / 100, conns: c }])),
+    countries: Object.fromEntries(Object.entries(COUNTRIES).map(([k, v]) => [k, located(v)])),
+    routes, dataUpdatedAt: ts,
     countryRates: Object.fromEntries(Object.entries(COUNTRIES).map(([k, [d, p]]) => [k, { downBps: ((now.down * (d + p)) / 100) * (0.7 + 0.6 * noise(seedOf(k), ts / 3000)), upBps: (now.up * (d + p)) / 100, activeConns: Math.round(1 + (d + p) * 1.6) }])),
     countryRatesAt: ts,
     summary: {
-      totalDown: down, totalUp: up, proxyDown: sum("proxyDown"), proxyUp: sum("proxyUp"), directDown: sum("directDown"), directUp: sum("directUp"),
-      totalConns: sum("conns"), tcpConns: Math.round(sum("conns") * 0.73), udpConns: Math.round(sum("conns") * 0.27), activeConns: 236,
+      totalDown: down, totalUp: up, proxyDown: proxy.down, proxyUp: proxy.up, directDown: direct.down, directUp: direct.up, otherDown: other.down, otherUp: other.up,
+      totalConns: direct.conns + proxy.conns + other.conns, directConns: direct.conns, proxyConns: proxy.conns, otherConns: other.conns,
+      tcpConns: Math.round(sum("conns") * 0.73), udpConns: Math.round(sum("conns") * 0.27), activeConns: 236,
       uniqueDomains: 1842, uniqueClients: devices.filter((d) => online(d, ts)).length, uniqueProxies: topProxies.length, uniqueRules: 42,
       proxyDownBps: now.down * ps, proxyUpBps: now.up * ps, directDownBps: now.down * (1 - ps), directUpBps: now.up * (1 - ps),
     },

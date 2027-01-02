@@ -145,6 +145,8 @@ export function activeAppsOf(snap: NetworkSnapshot): ActiveAppsSummary["apps"] |
 }
 
 export interface LiveTelemetryPayload {
+  proxyReadOnly?: boolean;
+  proxyDelayTest?: string;
   mode: "live";
   compact?: boolean;
   timestamp: number;
@@ -179,6 +181,8 @@ export interface LiveTelemetryPayload {
     kernelVersion?: string;
     cpuPct?: number;
     cpuCores?: [number, number, number, number];
+    deviceModel?: string;
+    fanPwmPercent?: number;
     memUsedGb?: number;
     memTotalGb?: number;
     uptimeSec?: number;
@@ -190,6 +194,8 @@ export interface LiveTelemetryPayload {
     load1?: number;
     wanIp?: string;
     wanProto?: string;
+    wanInterface?: string;
+    wanCellular?: boolean;
     wanAddress?: NetworkSnapshot["router"]["wanAddress"];
     wanIsp?: string;
     wanAsn?: string;
@@ -201,7 +207,7 @@ export interface LiveTelemetryPayload {
   };
   ports: Array<{
     id: string;
-    status: "up-2.5g" | "up-1g" | "down";
+    status: "up-2.5g" | "up-1g" | "up" | "down";
     speedMbps: number;
     duplex: string;
     rxMbps: number;
@@ -282,6 +288,13 @@ export interface LiveTelemetryPayload {
     mode?: string;
     memoryMb?: number;
     connections?: number;
+    core?: string;
+    tunStack?: string;
+    mihomoConnections?: number;
+    undeterminedConnections?: number;
+    processBytes?: number;
+    proxyBytes?: number;
+    directBytes?: number;
     proxyTrafficGb?: number;
     directTrafficGb?: number;
     proxyRateMbps?: number;
@@ -311,6 +324,10 @@ export interface LiveTelemetryPayload {
       rulePayload: string;
       egress: string;
       isProxy: boolean;
+      sourceMac?: string;
+      chain?: string;
+      dest?: string;
+      totalBytes?: number;
       downloadMb: number;
       uploadMb: number;
     }>;
@@ -325,7 +342,10 @@ export interface LiveTelemetryPayload {
     }>;
     ruleProviders?: Array<{
       name: string;
-      behavior: string;
+      vehicleType?: string;
+      sourceHost?: string;
+      format?: string;
+      behavior?: string;
       ruleCount: number;
       updatedAt: string;
     }>;
@@ -383,15 +403,16 @@ export function defaultPortMeta(
   id: string,
   peerName?: string,
   wanOnline?: boolean,
-  isWan = false
+  /** Set only on the port that carries the uplink. */
+  uplink?: string
 ): Pick<EthernetPort, "role" | "label" | "connectedTo" | "zone" | "vlanLabel" | "cableNote"> {
-  if (isWan) {
+  if (uplink) {
     return {
       role: "WAN1",
-      label: `${id.toUpperCase()} / WAN`,
-      connectedTo: wanOnline ? tr("上联 WAN") : undefined,
+      label: `${id.toUpperCase()} / ${uplink}`,
+      connectedTo: wanOnline ? tr("上联 {0}", uplink) : undefined,
       zone: "external",
-      vlanLabel: "WAN",
+      vlanLabel: uplink,
       cableNote: undefined,
     };
   }
@@ -445,6 +466,8 @@ export function inferCountryCode(name: string): string {
 
 export function createLiveBaseSnapshot(): NetworkSnapshot {
   return {
+    proxyReadOnly: true,
+    proxyDelayTest: "off",
     freshness: "connecting",
     flowsFreshness: undefined,
     tick: 0,
@@ -471,9 +494,10 @@ export function createLiveBaseSnapshot(): NetworkSnapshot {
       wan1UpMbps: undefined,
       wan1LatencyMs: undefined,
       wan2LatencyMs: undefined,
+      uplinkName: "WAN",
       ispName: "WAN",
       ispPeakMbps: 1000,
-      publicState: tr("WAN 未连接"),
+      publicState: tr("{0} 未连接", "WAN"),
     },
     apNodes: [],
     switches: [],
@@ -482,9 +506,8 @@ export function createLiveBaseSnapshot(): NetworkSnapshot {
       proxyRates: [],
       path: [],
       online: false,
-      version: tr("未启动 (Nikki 已停止)"),
+      version: tr("离线"),
       mode: "direct",
-      tunStack: "tproxy / fw4",
       memoryMb: undefined,
       activeConnections: undefined,
       proxyTrafficGb: undefined,

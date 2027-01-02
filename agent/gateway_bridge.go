@@ -180,6 +180,7 @@ func (a *Agent) gwEnv() gw.Env {
 	a.mihomo.mu.Unlock()
 
 	return gw.Env{
+		Site: a.siteConfig(),
 		Clients: gw.ClientMaps{
 			Mu:        &a.clients.mu,
 			Aliases:   &a.clients.aliases,
@@ -247,7 +248,10 @@ func (g gatewayBridge) healthSampler(h *HealthHistory) {
 	})
 }
 func (g gatewayBridge) probeHealthTarget(c context.Context, h string) (float64, string) {
-	return gw.ProbeHealthTarget(c, h, g.a.siteConfig().LatencyProxyGroups(), g.a != nil && strings.TrimSpace(g.a.life.cfg.MihomoURL) != "" && g.a.life.httpClient != nil, opsBridge(g).mihomoReqCtx)
+	site := g.a.siteConfig()
+	// The overview uses group names even on the /proxies endpoint.
+	ready := !site.IsProxyReadOnly() && g.a != nil && strings.TrimSpace(g.a.life.cfg.MihomoURL) != "" && g.a.life.httpClient != nil
+	return gw.ProbeHealthTarget(c, h, site.LatencyProxyGroups(), ready, opsBridge(g).mihomoReqCtx)
 }
 func (g gatewayBridge) watchWANAddresses()          { g.a.gwEnv().WatchWAN(g.a.life.ctx) }
 func (g gatewayBridge) auditWAN(e wanTimelineEvent) { gw.AuditWAN(e, g.a.recordAudit) }

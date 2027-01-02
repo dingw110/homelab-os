@@ -3,6 +3,7 @@ import { CloseButton } from "../ui/Primitives";
 import { useMemo } from "react";
 import type { LiveTrafficAnalyticsResponse } from "../../engine/liveAdapter";
 import { fmtBpsRate, fmtBytes, fmtCount, trafficByRegion, type RegionTrafficRow } from "../../engine/regionTraffic";
+import { ROUTE_BADGE, rankLabel, routeLabel, routeTone } from "../../lib/routeTone";
 
 /**
  * On-demand inline drill-down for a selected region from TrafficRegions.
@@ -119,17 +120,9 @@ export function RegionDetailsGrid({
                   <td className="u5-mono max-w-[220px] truncate font-medium text-[var(--u5-ink)]" title={d.label || d.key}>
                     {d.label || d.key}
                   </td>
-                  <td className="u5-mono max-w-[140px] truncate text-[var(--u5-ink-2)]">{d.rule || "-"}</td>
+                  <td className="u5-mono max-w-[140px] truncate text-[var(--u5-ink-2)]">{d.rule ? rankLabel({ key: d.rule }) : "—"}</td>
                   <td>
-                    <span
-                      className={`u5-badge ${
-                        d.isProxy
-                          ? "bg-[var(--u5-blue-soft)] text-[var(--u5-blue)]"
-                          : "bg-[var(--u5-ok-soft)] text-[var(--u5-ok)]"
-                      }`}
-                    >
-                      {d.egress || (d.isProxy ? tr("代理") : tr("直连"))}
-                    </span>
+                    <span className={`u5-badge ${ROUTE_BADGE[routeTone(d)]}`} title={d.egress}>{routeLabel(d)}</span>
                   </td>
                   <td className="u5-mono whitespace-nowrap text-right">
                     <span className="text-[var(--rate-up)]">↑{fmtBytes(d.up)}</span>{" "}

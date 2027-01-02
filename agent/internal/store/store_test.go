@@ -424,6 +424,46 @@ func TestMetricsV1ToV2MigrationPreservesRows(t *testing.T) {
 	}
 }
 
+func TestMetricsV2ToV3MigrationPreservesRows(t *testing.T) {
+	dir := t.TempDir()
+	old, err := openHandle(filepath.Join(dir, "homelab-metrics.db"), false, metricsMigrations[:2], 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO client_traffic_series(granularity, ts, client_key, proxy_down, direct_down, conns) VALUES(3600, 1700000000, 'ip:192.0.2.1', 70, 30, 4)`,
+		`INSERT INTO dst_country_agg(granularity, ts, country, direct_bytes, conns) VALUES(3600, 1700000000, 'JP', 30, 4)`,
+	} {
+		if _, err := old.writeDB.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = old.close()
+
+	st, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	clients, _, countries, err := st.LoadTrafficSeries(t.Context(), GranularityHour, 0)
+	if err != nil || len(clients) != 1 || len(countries) != 1 {
+		t.Fatal(clients, countries, err)
+	}
+	if c := clients[0]; c.ProxyDown != 70 || c.DirectDown != 30 || c.OtherDown != 0 || c.OtherUp != 0 || c.Conns != 4 {
+		t.Errorf("device row: %+v", c)
+	}
+	if g := countries[0]; g.DirectBytes != 30 || g.Conns != 4 || g.DirectConns != 0 || g.ProxyConns != 0 {
+		t.Errorf("region row: %+v", g)
+	}
+	row := TrafficDimRow{Granularity: GranularityHour, Ts: 1700000000, Dim: DimRule, Key: "Match", Route: RouteBitProxy, DownBytes: 5}
+	if err := st.UpsertTrafficBatch(t.Context(), nil, nil, nil, row); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := st.LoadTrafficDims(t.Context(), GranularityHour, 0, 0); err != nil || len(got) != 1 || got[0] != row {
+		t.Fatal(got, err)
+	}
+}
+
 func TestConfigV1ToV2FloorplanSurveysMigrationAndCRUD(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, ConfigDBFilename)
@@ -481,5 +521,57 @@ func TestConfigV1ToV2FloorplanSurveysMigrationAndCRUD(t *testing.T) {
 	}
 	if list, _ := st.ListFloorplanSurveys(ctx); len(list) != 0 {
 		t.Fatalf("expected empty surveys after delete, got %+v", list)
+	}
+}
+
+func TestMetricsV2UpgradeAndRecovery(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, MetricsDBFilename)
+	h, err := openHandle(path, false, metricsMigrations, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(h *dbHandle, want int) {
+		t.Helper()
+		var header, ledger int
+		if err := h.readDB.QueryRow("PRAGMA user_version").Scan(&header); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.readDB.QueryRow("SELECT MAX(version) FROM schema_migrations").Scan(&ledger); err != nil {
+			t.Fatal(err)
+		}
+		if header != want || ledger != want {
+			t.Fatalf("header=%d ledger=%d want %d", header, ledger, want)
+		}
+	}
+	check(h, 2)
+	if _, err := h.writeDB.Exec("INSERT INTO client_traffic_series(granularity,ts,client_key,proxy_down) VALUES(60,120,'fixture',42)"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.close(); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 3; i++ {
+		st, err := Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(st.metrics, 3)
+		var down, other int
+		if err := st.metrics.readDB.QueryRow("SELECT proxy_down,other_down FROM client_traffic_series WHERE client_key='fixture'").Scan(&down, &other); err != nil || down != 42 || other != 0 {
+			t.Fatalf("open %d: down=%d other=%d err=%v", i, down, other, err)
+		}
+		if i == 1 {
+			// Simulate the legacy crash window with committed DDL and a stale header.
+			if _, err := st.metrics.writeDB.Exec("PRAGMA user_version = 2"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := st.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := openHandle(path, false, metricsMigrations, 2); !errors.Is(err, ErrSchemaTooNew) {
+			t.Fatalf("downgrade: %v", err)
+		}
 	}
 }

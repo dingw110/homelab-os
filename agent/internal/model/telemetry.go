@@ -112,6 +112,8 @@ type TrafficTotals struct {
 }
 
 type SystemTelemetry struct {
+	DeviceModel    string               `json:"deviceModel,omitempty"`
+	FanPWMPercent  *int                 `json:"fanPwmPercent,omitempty"`
 	Host           string               `json:"host"`
 	OSVersion      string               `json:"osVersion"`
 	KernelVersion  string               `json:"kernelVersion"`
@@ -124,6 +126,8 @@ type SystemTelemetry struct {
 	CPUPowerW      *float64             `json:"cpuPowerW,omitempty"`
 	Load1          *float64             `json:"load1"`
 	LanIP          string               `json:"lanIp,omitempty"`
+	WanInterface   string               `json:"wanInterface,omitempty"` // netifd name of the active uplink
+	WanCellular    bool                 `json:"wanCellular,omitempty"`
 	WanProto       string               `json:"wanProto,omitempty"`
 	WanIP          string               `json:"wanIp"`
 	WanAddress     *WANAddressSummary   `json:"wanAddress,omitempty"`
@@ -180,6 +184,7 @@ type ClientTelemetry struct {
 	SSID          string    `json:"ssid,omitempty"`
 	UplinkNode    string    `json:"uplinkNode"`
 	SignalDbm     int       `json:"signalDbm,omitempty"`
+	NoiseDbm      int       `json:"noiseDbm,omitempty"`
 	SNR           int       `json:"snr,omitempty"`
 	LinkSpeedMbps int       `json:"linkSpeedMbps,omitempty"`
 	RxMbps        float64   `json:"rxMbps"`
@@ -224,6 +229,10 @@ type MihomoFlow struct {
 	IsProxy      bool    `json:"isProxy"`
 	DownloadMB   float64 `json:"downloadMb"`
 	UploadMB     float64 `json:"uploadMb"`
+
+	SourceMAC  string `json:"sourceMac,omitempty"`
+	Chain      string `json:"chain,omitempty"`
+	TotalBytes uint64 `json:"totalBytes"`
 }
 
 type MihomoDomainStat struct {
@@ -241,6 +250,10 @@ type MihomoRuleProvider struct {
 	Behavior  string `json:"behavior"`
 	RuleCount int    `json:"ruleCount"`
 	UpdatedAt string `json:"updatedAt"`
+
+	VehicleType string `json:"vehicleType,omitempty"`
+	Format      string `json:"format,omitempty"`
+	SourceHost  string `json:"sourceHost,omitempty"`
 }
 
 type MihomoTelemetry struct {
@@ -262,6 +275,15 @@ type MihomoTelemetry struct {
 	Flows            []MihomoFlow               `json:"flows,omitempty"`
 	DomainStats      []MihomoDomainStat         `json:"domainStats,omitempty"`
 	RuleProviders    []MihomoRuleProvider       `json:"ruleProviders,omitempty"`
+
+	Core              string  `json:"core,omitempty"`
+	MihomoConnections int     `json:"mihomoConnections"`
+	ProcessBytes      uint64  `json:"processBytes"`
+	ProxyBytes        float64 `json:"proxyBytes"`
+	DirectBytes       float64 `json:"directBytes"`
+
+	// Conntrack flows not confirmed to bypass the core.
+	UndeterminedConnections int `json:"undeterminedConnections"`
 }
 
 type TailscaleTelemetry struct {
@@ -351,6 +373,9 @@ type TelemetrySnapshot struct {
 	Docker     []DockerTelemetry  `json:"docker"`
 	// PrivateDomains lets the console label the site's own domains.
 	PrivateDomains []string `json:"privateDomains,omitempty"`
+
+	ProxyDelayTest string `json:"proxyDelayTest"`
+	ProxyReadOnly  bool   `json:"proxyReadOnly"`
 	// ProxyView carries the site's display preferences for proxy groups.
 	ProxyView *config.ProxyViewConfig `json:"proxyView,omitempty"`
 	Mihomo    MihomoTelemetry         `json:"mihomo"`

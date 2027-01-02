@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"homelab-agent/internal/config"
 )
 
 type ExposureEntry struct {
@@ -31,6 +33,7 @@ type ExposureView struct {
 
 // ExposureDeps supplies runtime readers from the host agent for CollectExposure.
 type ExposureDeps struct {
+	Site     *config.SiteConfig
 	ReadUCI  func(ctx context.Context, pkg string) ([]InventorySection, error)
 	ReadUPnP func(ctx context.Context) UPnPStatus
 	RunCmd   func(ctx context.Context, name string, args ...string) ([]byte, error)
@@ -479,9 +482,9 @@ func CollectExposure(ctx context.Context, deps ExposureDeps) ExposureView {
 	var kernel []ExposureEntry
 	var complete bool
 	if nerr == nil {
-		raw, statusErr := deps.RunCmd(ctx, "ubus", "call", "network.interface.wan", "status")
-		if statusErr == nil {
-			kernel, complete = KernelExposure(data, ParseWANStatus(raw).L3Device)
+		raw, dumpErr := deps.RunCmd(ctx, "ubus", "call", "network.interface", "dump")
+		if dumpErr == nil {
+			kernel, complete = KernelExposure(data, ParseUplink(raw, deps.Site).L3Device)
 		}
 	}
 	out := MergeExposure(rules, kernel, map[string]bool{"static": err == nil, "upnp": leases.Known, "kernel": complete})

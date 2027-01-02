@@ -123,8 +123,8 @@ func normalizeAndIndexMihomoConns(payload *ConnectionSnapshot, geo *countryResol
 		m := &payload.Connections[i].Metadata
 		src, e1 := netip.ParseAddr(m.SourceIP)
 		dst, e2 := netip.ParseAddr(m.DestinationIP)
-		if e2 == nil && geo != nil {
-			payload.Connections[i].country = geo.resolve(dst)
+		if geo != nil {
+			payload.Connections[i].country = geo.resolve(serverAddr(payload.Connections[i], dst))
 		}
 		if e1 == nil && src.Is6() {
 			m.SourceIP = src.Unmap().String()
@@ -133,7 +133,7 @@ func normalizeAndIndexMihomoConns(payload *ConnectionSnapshot, geo *countryResol
 			m.DestinationIP = dst.Unmap().String()
 		}
 		sp, dp := m.SourcePort, m.DestinationPort
-		if e1 != nil || e2 != nil || sp == 0 || dp == 0 {
+		if e1 != nil || sp == 0 {
 			continue
 		}
 		var proto uint8
@@ -145,7 +145,14 @@ func normalizeAndIndexMihomoConns(payload *ConnectionSnapshot, geo *countryResol
 		default:
 			continue
 		}
-		tuples[DirectFlowKey{Proto: proto, Src: src.Unmap(), Dst: dst.Unmap(), Sport: uint16(sp), Dport: uint16(dp)}] = struct{}{}
+		if proto == 17 {
+			// One UDP session may reach many destinations from the same client port.
+			// The key without a destination stands for the whole session.
+			tuples[DirectFlowKey{Proto: proto, Src: src.Unmap(), Sport: uint16(sp)}] = struct{}{}
+		}
+		if e2 == nil && dp != 0 {
+			tuples[DirectFlowKey{Proto: proto, Src: src.Unmap(), Dst: dst.Unmap(), Sport: uint16(sp), Dport: uint16(dp)}] = struct{}{}
+		}
 	}
 	return tuples
 }
@@ -182,6 +189,7 @@ func buildLiveConnSummary(payload ConnectionSnapshot, directFlows []DirectFlowEn
 		ConnsByIP:         make(map[string]int, 32),
 		SampledAt:         now,
 		MihomoConnections: len(payload.Connections),
+		ProcessBytes:      payload.DownloadTotal + payload.UploadTotal,
 	}
 	if payload.Memory > 0 {
 		summary.MemoryMB = sysx.Round1(float64(payload.Memory) / (1024 * 1024))
@@ -194,15 +202,12 @@ func buildLiveConnSummary(payload ConnectionSnapshot, directFlows []DirectFlowEn
 		if host == "" {
 			host = strings.TrimSpace(conn.Metadata.DestinationIP)
 		}
-		egress := "DIRECT"
-		if len(conn.Chains) > 0 {
-			egress = conn.Chains[0]
-		}
-		isProxy := egress != "" && egress != "DIRECT" && egress != "REJECT" && egress != "REJECT-DROP"
+		class, egress := routeOf(conn.Chains)
+		isProxy := class == RouteProxy
 		bytesTotal := float64(conn.Download + conn.Upload)
 		if isProxy {
 			summary.ProxyBytes += bytesTotal
-		} else {
+		} else if class == RouteClash {
 			summary.DirectBytes += bytesTotal
 		}
 		if conn.Metadata.SourceIP != "" {
@@ -221,7 +226,8 @@ func buildLiveConnSummary(payload ConnectionSnapshot, directFlows []DirectFlowEn
 			startStr = startStr[11:19]
 		}
 		flows.add(model.MihomoFlow{
-			ID: conn.ID, Source: "mihomo", Controllable: true,
+			TotalBytes: conn.Download + conn.Upload,
+			Chain:      displayChain(conn.Chains), ID: conn.ID, Source: "mihomo", Controllable: true,
 			Time: startStr, SourceIP: conn.Metadata.SourceIP, Host: host,
 			Port: int(conn.Metadata.DestinationPort), Network: strings.ToUpper(conn.Metadata.Network),
 			Rule: conn.Rule, RulePayload: conn.Payload, Egress: egress, IsProxy: isProxy,
@@ -237,19 +243,25 @@ func buildLiveConnSummary(payload ConnectionSnapshot, directFlows []DirectFlowEn
 			continue
 		}
 		summary.Connections++
-		summary.DirectBytes += float64(df.TotalDown + df.TotalUp)
+		rule, payload, egress := bypassRule, bypassPayload, "DIRECT"
+		if df.Undetermined {
+			rule, payload, egress = unsourcedRule, unsourcedPayload, UnknownEgress
+			summary.UndeterminedConnections++
+		} else {
+			summary.DirectBytes += float64(df.TotalDown + df.TotalUp)
+		}
 		if df.SourceIP != "" {
 			summary.ConnsByIP[df.SourceIP]++
 		}
 		flows.add(model.MihomoFlow{
-			ID: "gw:" + df.Key, Time: df.FirstSeen.In(cstZone).Format("15:04:05"), Source: "gateway",
+			TotalBytes: df.TotalDown + df.TotalUp, ID: "gw:" + df.Key, Time: df.FirstSeen.In(cstZone).Format("15:04:05"), Source: "gateway",
 			SourceIP: df.SourceIP, Host: df.Host, Port: df.DestinationPort, Network: df.Network,
-			Rule: "GatewayDirect", RulePayload: "内核直连", Egress: "DIRECT", IsProxy: false,
+			Rule: rule, RulePayload: payload, Egress: egress, IsProxy: false,
 			DownloadMB: sysx.Round2(float64(df.TotalDown) / (1024 * 1024)),
 			UploadMB:   sysx.Round2(float64(df.TotalUp) / (1024 * 1024)),
 		})
 		if df.Host != "" {
-			addSummaryDomainStat(domainMap, df.Host, "GatewayDirect", "DIRECT", false, df.TotalDown, df.TotalUp)
+			addSummaryDomainStat(domainMap, df.Host, rule, egress, false, df.TotalDown, df.TotalUp)
 		}
 	}
 	summary.Flows = flows.sorted()
@@ -334,16 +346,7 @@ func (tc *Collector) recordMihomoConnsLocked(payload ConnectionSnapshot, baselin
 		}
 		tick.mutated = true
 
-		egress, chainLabel := "DIRECT", "DIRECT"
-		if len(conn.Chains) > 0 {
-			egress = conn.Chains[0]
-			rev := make([]string, len(conn.Chains))
-			for i := range conn.Chains {
-				rev[i] = conn.Chains[len(conn.Chains)-1-i]
-			}
-			chainLabel = strings.Join(rev, " → ")
-		}
-		isProxy := egress != "" && egress != "DIRECT" && egress != "REJECT" && egress != "REJECT-DROP"
+		class, egress := routeOf(conn.Chains)
 		host := strings.TrimSpace(conn.Metadata.Host)
 		dstIP := strings.TrimSpace(conn.Metadata.DestinationIP)
 		if host == "" {
@@ -378,68 +381,87 @@ func (tc *Collector) recordMihomoConnsLocked(payload ConnectionSnapshot, baselin
 				bk.TCPConns++
 			}
 		}
-		if srcIP != "" && srcIP != "router" {
-			tick.clientDown[srcIP] += dDown
-			tick.clientUp[srcIP] += dUp
-		}
-		if clientKey != "" && clientKey != srcIP && clientKey != "router" {
+		if clientKey != "" && clientKey != "router" {
 			tick.clientDown[clientKey] += dDown
 			tick.clientUp[clientKey] += dUp
 		}
 		if conn.country == "" {
-			conn.country = resolveConnectionCountry(conn, egress, host, ruleKey, isProxy)
+			conn.country = inferDomainCountry(host, ruleKey, nil)
 		}
-		accountMihomoRouteTotals(bk, tick, conn, egress, host, isProxy, dDown, dUp, inc)
-		recordBucketDimensions(bk, clientKey, host, dstIP, egress, chainLabel, ruleKey, conn.country, netProto, isProxy, false, dDown, dUp, inc)
+		accountMihomoRouteTotals(bk, tick, conn, class, egress, host, ByteCounter{Down: dDown, Up: dUp, Conns: inc})
+		recordBucketDimensions(bk, clientKey, host, dstIP, egress, displayChain(conn.Chains), ruleKey, conn.country, netProto, class, false, dDown, dUp, inc)
 	}
 	tc.seen = nextSeen
 }
 
-func accountMihomoRouteTotals(bk *TrafficMinuteBucket, tick *trafficTickState, conn LiveConnection, egress, host string, isProxy bool, dDown, dUp uint64, inc uint32) {
-	if isProxy {
-		bk.Countries.add(conn.country, CountryStat{Proxy: dDown + dUp, Down: dDown, Up: dUp, Conns: uint64(inc)})
-		if conn.country != "" {
-			tick.countryActive[conn.country]++
-			tick.countryDown[conn.country] += dDown
-			tick.countryUp[conn.country] += dUp
+// accountMihomoRouteTotals books one connection's progress under its final exit.
+// Blocked and undetermined traffic is neither direct nor proxied.
+func accountMihomoRouteTotals(bk *TrafficMinuteBucket, tick *trafficTickState, conn LiveConnection, class, egress, host string, v ByteCounter) {
+	bk.Classes.add(class, v)
+	switch class {
+	case RouteProxy:
+		bk.Classes.addExit(exitGroup(conn.Chains), v)
+		recordCountry(bk, tick, conn.country, true, v)
+		bk.ProxyDown += v.Down
+		bk.ProxyUp += v.Up
+		tick.proxyDown += v.Down
+		tick.proxyUp += v.Up
+		noteUserProxyBytes(tick, conn.Chains, egress, host, v)
+	case RouteClash:
+		recordCountry(bk, tick, conn.country, false, v)
+		bk.DirectDown += v.Down
+		bk.DirectUp += v.Up
+		tick.directDown += v.Down
+		tick.directUp += v.Up
+	default:
+		tick.unassignedDown += v.Down
+		tick.unassignedUp += v.Up
+	}
+}
+
+// noteUserProxyBytes leaves out probes and speed tests, which are not user traffic.
+func noteUserProxyBytes(tick *trafficTickState, chains []string, egress, host string, v ByteCounter) {
+	for _, ch := range chains {
+		if tick.testGroups[ch] {
+			return
 		}
-		bk.ProxyDown += dDown
-		bk.ProxyUp += dUp
-		tick.proxyDown += dDown
-		tick.proxyUp += dUp
-		isProbeOrSpeed := false
-		for _, ch := range conn.Chains {
-			if tick.testGroups[ch] {
-				isProbeOrSpeed = true
-				break
-			}
-		}
-		if !isProbeOrSpeed && host != "lax-ca-us-ping.vultr.com" && host != "speed.cloudflare.com" && host != "cachefly.cachefly.net" {
-			tick.userProxyBytes += dDown + dUp
-			if dDown > 0 && egress != "" {
-				if tick.leafDown == nil {
-					tick.leafDown = make(map[string]uint64, 4)
-				}
-				tick.leafDown[egress] += dDown
-			}
-		}
+	}
+	if host == "lax-ca-us-ping.vultr.com" || host == "speed.cloudflare.com" || host == "cachefly.cachefly.net" {
 		return
 	}
-	bk.DirectDown += dDown
-	bk.DirectUp += dUp
-	// Preserve the existing minute accounting. Only explicit DIRECT
-	// connections and measured gateway bypasses belong in live direct rates.
-	if len(conn.Chains) > 0 && egress == "DIRECT" {
-		bk.Countries.add(conn.country, CountryStat{Direct: dDown + dUp, Down: dDown, Up: dUp, Conns: uint64(inc)})
-		if conn.country != "" {
-			tick.countryActive[conn.country]++
-			tick.countryDown[conn.country] += dDown
-			tick.countryUp[conn.country] += dUp
+	tick.userProxyBytes += v.Down + v.Up
+	if v.Down > 0 {
+		if tick.leafDown == nil {
+			tick.leafDown = make(map[string]uint64, 4)
 		}
-		tick.directDown += dDown
-		tick.directUp += dUp
-	} else {
-		tick.unassignedDown += dDown
-		tick.unassignedUp += dUp
+		tick.leafDown[egress] += v.Down
 	}
+}
+
+// recordCountry books located traffic in the minute and in the live map.
+func recordCountry(bk *TrafficMinuteBucket, tick *trafficTickState, country string, proxied bool, v ByteCounter) {
+	if country == "" {
+		return
+	}
+	st := CountryStat{Down: v.Down, Up: v.Up, Conns: uint64(v.Conns)}
+	if proxied {
+		st.Proxy, st.ProxyConns = v.Down+v.Up, st.Conns
+	} else {
+		st.Direct, st.DirectConns = v.Down+v.Up, st.Conns
+	}
+	bk.Countries.add(country, st)
+	tick.countryActive[country]++
+	tick.countryDown[country] += v.Down
+	tick.countryUp[country] += v.Up
+}
+
+func displayChain(chain []string) string {
+	if len(chain) == 0 {
+		return ""
+	}
+	rev := make([]string, len(chain))
+	for i, s := range chain {
+		rev[len(chain)-1-i] = s
+	}
+	return strings.Join(rev, " → ")
 }

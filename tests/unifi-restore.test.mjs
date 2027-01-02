@@ -135,12 +135,35 @@ test("the three speed modes stay together above run speed test after removal of 
   assert.match(read("src/styles/unifi-v5.css"), /\.u5-speed-modes,[^}]*grid-auto-columns: minmax\(0, 1fr\)/);
 });
 
+test("the speed, topology, overview and settings pages name the active cellular uplink", async () => {
+  const snap = mergeLiveTelemetry(createLiveBaseSnapshot(), {
+    system: { wanOnline: true, wanInterface: "USB", wanCellular: true, wanProto: "dhcp", wanIp: "192.0.2.4" },
+    ports: [{ id: "eth1", status: "down", ratesValid: false }, { id: "wwan0_1", status: "up", wan: true, ratesValid: true }],
+  });
+  const { SpeedV5 } = await component("v5/SpeedV5");
+  const speed = render(SpeedV5, { snap, mode: "wan" });
+  assert.match(speed, /5G \(USB\) DHCP/);
+  assert.match(speed, /192\.0\.2\.4/);
+  assert.doesNotMatch(speed, /WAN \(/);
+  const { SettingsSectionBody } = await vite.ssrLoadModule("/src/features/settings/SettingsSectionBody.tsx");
+  const settings = render(SettingsSectionBody, { active: "wan", snap });
+  assert.match(settings, /5G \(USB\) DHCP/);
+  assert.doesNotMatch(settings, /PPPoE/);
+  const read = (path) => readFileSync(new URL("../src/" + path, import.meta.url), "utf8");
+  assert.match(read("features/overview/OverviewWanSection.tsx"), /id: "wan1", label: snap\.router\.uplinkName/);
+  assert.match(read("features/topology/topologyBuilders.ts"), /title: snap\.router\.uplinkName/);
+});
+
 test("all three idle speed tests render Speedtest GO hero and collapsed speed history by default", async () => {
   const { SpeedV5, SpeedHistory, buildProxyNodeTree } = await component("v5/SpeedV5");
   const snap = createLiveBaseSnapshot();
   for (const mode of ["wan", "lan", "proxy"]) {
     const html = render(SpeedV5, { snap, mode });
-    assert.match(html, /u5-go-ring.*aria-label="开始测速"|aria-label="开始测速".*u5-go-ring/s);
+    if (mode === "proxy") {
+      assert.match(html, /<button[^>]*disabled[^>]*aria-description="代理只读"[^>]*u5-go-ring/);
+    } else {
+      assert.match(html, /aria-label="开始测速"[^>]*u5-go-ring/);
+    }
     assert.match(html, /u5-speed-history.*aria-expanded="false".*测速历史/s);
     assert.doesNotMatch(html, /确认删除|导出 CSV|测速趋势|u5-spd-trend-dl/);
   }
@@ -651,7 +674,7 @@ test("UI03 Docker list, detail and action share the management lock and server c
 
 test("UI04 gateway maintenance is isolated from exports and armed operations expire", () => {
   const src = v5("SettingsV5");
-  assert.match(src, /导出脱敏配置备份.*<\/section>.*网关维护.*确认 PPPoE 重拨.*确认重启主路由.*中断网络和管理连接/s);
+  assert.match(src, /导出脱敏配置备份.*<\/section>.*网关维护.*确认重连外网.*确认重启主路由.*中断网络和管理连接/s);
   assert.match(src, /setArmedKey\(null\), 5000/);
   assert.match(src, /setArmedKey\(null\);[\s\S]*\[section\]/);
 });

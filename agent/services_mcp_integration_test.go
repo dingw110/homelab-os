@@ -22,6 +22,7 @@ import (
 func TestMCPAndServicesHTTPBoundary(t *testing.T) {
 	dir := t.TempDir()
 	site := config.Default()
+	site.MCPEnabled = true
 	site.LANSubnet = "192.0.2.0/24"
 	site.GatewayIP = "192.0.2.1"
 	site.AllowedHosts = []string{"homelab.example", "speed.example"}
@@ -339,7 +340,7 @@ func TestCollectionPipelinePreservesIPConflictAsHTTP409(t *testing.T) {
 	}
 	bestByIP := selectBestClientsByIP(byMAC, nil, map[string]bool{"02:00:00:00:01:11": true, "02:00:00:00:01:22": true}, reach, failed)
 	_, nextIPToName, nextIPToMac, nextMacToIPv4 := buildClientsAndIPv4Maps(a, byMAC, bestByIP, nil, reach)
-	applyIPv6NeighborsAndSwap(a, byMAC, nextIPToName, nextIPToMac, nextMacToIPv4, nextConflicts)
+	applyIPv6NeighborsAndSwap(a, byMAC, nextIPToName, nextIPToMac, nextMacToIPv4, nextConflicts, readLANv6())
 
 	parsedAuth := a.sub.auth.currentConfig(time.Now())
 	_, secret, err := a.sub.auth.mgr().CreateToken(parsedAuth, "SyncAgent", []string{auth.ScopeRegistryWrite}, nil, 30, time.Now())
@@ -366,7 +367,7 @@ func TestCollectionPipelinePreservesIPConflictAsHTTP409(t *testing.T) {
 	nextConflictsDup := detectIPConflicts(byMACDup)
 	bestDup := selectBestClientsByIP(byMACDup, nil, map[string]bool{"02:00:00:00:01:11": true}, map[string]bool{"02:00:00:00:01:11": true}, nil)
 	_, ipNames2, ipMacs2, macV42 := buildClientsAndIPv4Maps(a, byMACDup, bestDup, nil, map[string]bool{"02:00:00:00:01:11": true})
-	applyIPv6NeighborsAndSwap(a, byMACDup, ipNames2, ipMacs2, macV42, nextConflictsDup)
+	applyIPv6NeighborsAndSwap(a, byMACDup, ipNames2, ipMacs2, macV42, nextConflictsDup, readLANv6())
 
 	req = httptest.NewRequest(http.MethodPost, "https://homelab.example/api/v1/services", bytes.NewBufferString(`{"ip":"192.0.2.51","port":8080,"proto":"http","name":"Conflict Service 2"}`))
 	req.RemoteAddr = "192.0.2.10:54321"
@@ -483,6 +484,7 @@ func TestAIOverviewPortsAndWANRateFreshness(t *testing.T) {
 func TestAllowedHostsEnforcedAcrossDevicesAndServices(t *testing.T) {
 	dir := t.TempDir()
 	site := config.Default()
+	site.MCPEnabled = true
 	site.LANSubnet = "192.0.2.0/24"
 	site.GatewayIP = "192.0.2.1"
 	site.AllowedHosts = []string{"homelab.example"}

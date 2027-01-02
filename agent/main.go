@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"flag"
 	"fmt"
 	"homelab-agent/internal/auth"
@@ -130,6 +131,17 @@ func shutdownAgent(srv *http.Server, agent *Agent) {
 	}
 }
 
+func listenWithRetry(addr string, listen func(string, string) (net.Listener, error), attempts int, delay time.Duration) (net.Listener, error) {
+	for {
+		ln, err := listen("tcp", addr)
+		attempts--
+		if !errors.Is(err, syscall.EADDRNOTAVAIL) || attempts <= 0 {
+			return ln, err
+		}
+		time.Sleep(delay)
+	}
+}
+
 func main() {
 	if len(os.Args) == 2 && os.Args[1] == "--guardian" {
 		if err := guardian.Run(); err != nil {
@@ -185,27 +197,32 @@ func main() {
 	flag.StringVar(&cfg.DataDir, "data", dataDefault, "Persistent data directory")
 	flag.StringVar(&cfg.DockerSocket, "docker-sock", "/var/run/docker.sock", "Docker unix socket path")
 	flag.StringVar(&cfg.MihomoURL, "mihomo-url", "http://127.0.0.1:9090", "Mihomo external controller URL")
-	flag.StringVar(&cfg.MihomoSecret, "mihomo-secret", os.Getenv("MIHOMO_SECRET"), "Mihomo external controller secret")
+	flag.StringVar(&cfg.MihomoSecret, "mihomo-secret", "", "Mihomo external controller secret")
 	flag.Parse()
+	if cfg.MihomoSecret == "" {
+		cfg.MihomoSecret = os.Getenv("MIHOMO_SECRET")
+	}
 
 	if err := prepareRouter(cfg); err != nil {
 		log.Fatalf("router resource protection: %v", err)
 	}
-	agent := NewAgent(cfg)
-	if installedRouter {
-		agent.startWorker(func() {
-			for agent.life.ctx.Err() == nil {
-				if err := serveRescue(agent.life.ctx); err != nil {
-					log.Printf("recovery endpoint unavailable: %v", err)
-				}
-				select {
-				case <-agent.life.ctx.Done():
-					return
-				case <-time.After(30 * time.Second):
-				}
-			}
-		})
+	ln, err := listenWithRetry(cfg.ListenAddr, net.Listen, 31, 2*time.Second)
+	if err != nil {
+		log.Fatal(err)
 	}
+	agent := NewAgent(cfg)
+	startRouterWorker(agent.startWorker, func() {
+		for agent.life.ctx.Err() == nil {
+			if err := serveRescue(agent.life.ctx); err != nil {
+				log.Printf("recovery endpoint unavailable: %v", err)
+			}
+			select {
+			case <-agent.life.ctx.Done():
+				return
+			case <-time.After(30 * time.Second):
+			}
+		}
+	})
 
 	log.Printf("homelab-agent v%s listening on %s (static=%s, mihomo=%s)", AgentVersion, cfg.ListenAddr, cfg.StaticDir, cfg.MihomoURL)
 	srv := &http.Server{
@@ -229,7 +246,7 @@ func main() {
 		log.Printf("received signal %v, flushing telemetry & shutting down...", sig)
 		shutdownAgent(srv, agent)
 	}()
-	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+	if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
 		log.Fatal(err)
 	}
 	<-done

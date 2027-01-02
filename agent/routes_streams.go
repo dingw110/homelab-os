@@ -139,6 +139,9 @@ func (h streamsRoutes) handleProxySpeedtestStream(w http.ResponseWriter, r *http
 		writeAPIError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
 		return
 	}
+	if h.a.rejectProxyWrite(w) {
+		return
+	}
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "streaming unsupported")
@@ -307,6 +310,9 @@ func (h streamsRoutes) measureProxyLatency(ctx context.Context, resolvedLeaf str
 }
 
 func (h streamsRoutes) switchSpeedtestGroup(speedGroup, speedTarget, prevSel string) (func(), bool) {
+	if h.a.siteConfig().IsProxyReadOnly() {
+		return nil, false
+	}
 	ob := opsBridge(h)
 	pl, _ := json.Marshal(map[string]string{"name": speedTarget})
 	r2, err := ob.mihomoReq(http.MethodPut, "/proxies/"+url.PathEscape(speedGroup), bytes.NewReader(pl))

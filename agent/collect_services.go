@@ -92,7 +92,7 @@ func readHostServices() []HostServiceTelemetry {
 
 // SQM and capture require the routed device reported by netifd.
 func currentWanDevice() string {
-	return gw.ReadWANStatus(context.Background()).L3Device
+	return gw.ReadWANStatus(context.Background(), activeSite()).L3Device
 }
 
 func readSQMConfig() SQMTelemetry {

@@ -41,7 +41,6 @@ const selectSpeedSlice = (s: TelemetryState) => ({
   ispDisplay: s.snap.router.ispDisplay,
   ispName: s.snap.router.ispName,
   wanIp: s.snap.router.wanIp,
-  publicState: s.snap.router.publicState,
   bufferbloatGrade: s.snap.sqm.bufferbloatGrade,
   has25g: s.snap.ports.some((p) => p.status === "up-2.5g"),
 });
@@ -59,7 +58,6 @@ export function SpeedV5({ snap, mode, modePicker, onRunningChange }: SpeedV5Prop
   const ispDisplay = snap ? snap.router.ispDisplay : storeSlice.ispDisplay;
   const ispName = snap ? snap.router.ispName : storeSlice.ispName;
   const wanIp = snap ? snap.router.wanIp : storeSlice.wanIp;
-  const publicState = snap ? snap.router.publicState : storeSlice.publicState;
   const bufferbloatGrade = snap ? snap.sqm.bufferbloatGrade : storeSlice.bufferbloatGrade;
   const has25g = snap ? snap.ports.some((p) => p.status === "up-2.5g") : storeSlice.has25g;
 
@@ -124,7 +122,7 @@ export function SpeedV5({ snap, mode, modePicker, onRunningChange }: SpeedV5Prop
           icon: <Globe size={17} variant="outline" />,
           label: tr("运营商"),
           title: ispDisplay || ispName || tr("公网宽带"),
-          subtitle: wanIp || publicState || "WAN",
+          subtitle: wanIp || "—",
         }
       : mode === "lan"
         ? {

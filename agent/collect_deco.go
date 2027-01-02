@@ -157,12 +157,19 @@ func (a *Agent) pollDeco() {
 	a.applyAPClients(clients, state, true)
 }
 
-// refreshAPClients reads the client table of a Xiaomi AP. A Deco has its own poller.
+// refreshAPClients reads the local or Xiaomi AP client table. A Deco has its own poller.
 func (a *Agent) refreshAPClients() {
 	if _, ok := activeSite().DecoAP(); ok {
 		return
 	}
-	clients, ok := fetchXiaomiAPTrafficd(a.life.ctx)
+	var clients map[string]apClientInfo
+	var ok bool
+	if _, configured := activeSite().PrimaryAP(); configured {
+		clients, ok = fetchXiaomiAPTrafficd(a.life.ctx)
+	} else {
+		a.refreshRadios(true)
+		return
+	}
 	state := deco.Failed
 	if ok {
 		state = deco.OK

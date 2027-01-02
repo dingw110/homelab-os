@@ -219,7 +219,7 @@ export interface EthernetPort {
   connectedTo?: string;
   zone: SecurityZoneId;
   vlanLabel: string;
-  status: "up-2.5g" | "up-1g" | "down" | "standby";
+  status: "up-2.5g" | "up-1g" | "up" | "down" | "standby";
   speedMbps: number;
   duplex: "Full" | "Half" | "--";
   rxMbps?: number;
@@ -288,8 +288,8 @@ export interface DomainStat {
 export interface RuleProvider {
   id: string;
   name: string;
-  behavior: "domain" | "ipcidr" | "classical";
-  target: string;
+  sourceLabel?: string;
+  behavior?: "domain" | "ipcidr" | "classical";
   ruleCount: number;
   hits: number;
   trafficGb: number;
@@ -321,10 +321,11 @@ export interface LiveFlow {
   protocol: "TCP/TLS" | "QUIC/UDP" | "DNS/DoH" | "SMB3" | "WG/UDP";
   appId: string;
   ruleMatched: string;
-  action: "proxy" | "allow" | "block";
+  action: "proxy" | "allow" | "block" | "unknown";
   egress: string;
   rateMbps: number;
-  totalMb: number;
+  chain?: string;
+  totalBytes?: number;
 }
 
 export interface ZoneFirewallRule {
@@ -438,6 +439,8 @@ export interface ActiveAppsSummary {
 export type SnapshotFreshness = "connecting" | "live" | "paused" | "stale";
 
 export interface NetworkSnapshot {
+  proxyReadOnly: boolean;
+  proxyDelayTest: "off" | "leaf";
   freshness: SnapshotFreshness;
   flowsFreshness?: "live" | "stale";
   activeApps?: ActiveAppsSummary;
@@ -459,6 +462,8 @@ export interface NetworkSnapshot {
     cpuCores?: [number, number, number, number];
     load1?: number;
     conntrackCount?: number;
+    deviceModel?: "n150" | "h5000m";
+    fanPwmPercent?: number;
     memUsedGb?: number;
     memTotalGb?: number;
     tempC?: number;
@@ -468,6 +473,8 @@ export interface NetworkSnapshot {
     cpuPowerW?: number;
     powerWatts?: number;
     wanActive: "WAN1" | "WAN2";
+    /** Short display name of the active uplink, such as "WAN" or "5G (USB)" */
+    uplinkName: string;
     wanIp?: string;
     wanAddress?: {
       ipv6Prefix?: string;
@@ -500,9 +507,15 @@ export interface NetworkSnapshot {
     online: boolean;
     version: string;
     mode: MihomoMode;
-    tunStack: string;
+    core?: string;
+    tunStack?: string;
     memoryMb?: number;
     activeConnections?: number;
+    mihomoConnections?: number;
+    undeterminedConnections?: number;
+    processBytes?: number;
+    proxyBytes?: number;
+    directBytes?: number;
     proxyTrafficGb?: number;
     directTrafficGb?: number;
     proxyRateMbps?: number;

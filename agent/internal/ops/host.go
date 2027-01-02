@@ -93,7 +93,7 @@ func (h Host) MReq(c context.Context, m, p string, b io.Reader) (*http.Response,
 	return MihomoReqCtx(c, h.Mihomo, m, p, b)
 }
 func (h Host) MWait(d time.Duration) bool { return WaitMihomoHealthyDetached(h.Mihomo, d) }
-func (h Host) MRecover()                  { RecoverPendingNikkiRollback(h.DataDir, h.Mihomo) }
+func (h Host) MRecover(readOnly bool)     { RecoverPendingNikkiRollback(h.DataDir, h.Mihomo, readOnly) }
 func (h Host) MRulesErr() ([]model.MihomoRuleProvider, error) {
 	return FetchMihomoRuleProviders(h.Ctx, h.Mihomo)
 }

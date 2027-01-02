@@ -38,3 +38,8 @@ func (s *SiteConfig) LatencyProxyGroups() []string {
 	}
 	return s.ProbeTargets.ProxyGroups
 }
+
+// IsProxyReadOnly permits proxy writes only after an explicit opt-in.
+func (s *SiteConfig) IsProxyReadOnly() bool {
+	return s == nil || s.ProxyReadOnly == nil || *s.ProxyReadOnly
+}

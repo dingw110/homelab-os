@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"homelab-agent/internal/httpx"
@@ -9,11 +10,21 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 )
+
+func (a *Agent) rejectProxyWrite(w http.ResponseWriter) bool {
+	if !a.siteConfig().IsProxyReadOnly() {
+		return false
+	}
+	writeAPIError(w, http.StatusForbidden, httpx.CodeForbidden, "代理处于只读模式")
+	return true
+}
 
 type proxyRoutes struct{ a *Agent }
 
 func (h proxyRoutes) register(mux *http.ServeMux) {
+	mux.HandleFunc("/api/v1/mihomo/rules", h.handleRules)
 	mux.HandleFunc("/api/v1/mihomo/select", h.handleMihomoSelect)
 	mux.HandleFunc("/api/v1/mihomo/mode", h.handleMihomoMode)
 	mux.HandleFunc("/api/v1/mihomo/delay", h.handleMihomoDelay)
@@ -25,6 +36,9 @@ func (h proxyRoutes) handleMihomoSelect(w http.ResponseWriter, r *http.Request) 
 	a := h.a
 	if r.Method != http.MethodPost {
 		writeAPIError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
+		return
+	}
+	if h.a.rejectProxyWrite(w) {
 		return
 	}
 	var body struct {
@@ -83,6 +97,9 @@ func (h proxyRoutes) handleMihomoMode(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
 		return
 	}
+	if h.a.rejectProxyWrite(w) {
+		return
+	}
 	var body struct {
 		Mode string `json:"mode"`
 	}
@@ -130,6 +147,28 @@ func (h proxyRoutes) handleMihomoDelay(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
 		return
 	}
+	site := a.siteConfig()
+	if site.IsProxyReadOnly() {
+		var body map[string]string
+		if site.ProxyDelayTest != "leaf" {
+			a.rejectProxyWrite(w)
+			return
+		}
+		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
+		if err == nil && json.Unmarshal(raw, &body) == nil && len(body) == 1 {
+			name := body["proxy"]
+			if delay, allowed := a.probeLeaf(r.Context(), name); allowed {
+				delays := map[string]int{}
+				if delay > 0 {
+					delays[name] = delay
+				}
+				writeJSON(w, map[string]any{"ok": delay > 0, "delays": delays})
+				return
+			}
+		}
+		a.rejectProxyWrite(w)
+		return
+	}
 	group, ok := delayScope(io.LimitReader(r.Body, 4096))
 	if !ok {
 		writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "invalid delay scope")
@@ -150,6 +189,9 @@ func (h proxyRoutes) handleMihomoConnectionsClose(w http.ResponseWriter, r *http
 	a := h.a
 	if r.Method != http.MethodPost {
 		writeAPIError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
+		return
+	}
+	if h.a.rejectProxyWrite(w) {
 		return
 	}
 	var body struct {
@@ -198,6 +240,9 @@ func (h proxyRoutes) handleMihomoRulesUpdate(w http.ResponseWriter, r *http.Requ
 		writeAPIError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
 		return
 	}
+	if h.a.rejectProxyWrite(w) {
+		return
+	}
 	ob := opsBridge{a}
 	provs, fetchErr := ob.fetchMihomoRuleProvidersWithErr()
 	if fetchErr != nil {
@@ -236,4 +281,29 @@ func (h proxyRoutes) handleMihomoRulesUpdate(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	writeJSON(w, map[string]any{"ok": true, "updated": updated, "total": len(provs)})
+}
+
+func (h proxyRoutes) handleRules(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeAPIError(w, 405, httpx.CodeMethodNotAllowed, "method not allowed")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	resp, err := (opsBridge{h.a}).mihomoReqCtx(ctx, http.MethodGet, "/rules", nil)
+	if err == nil {
+		defer resp.Body.Close()
+		var result struct {
+			Rules []struct {
+				Type    string `json:"type"`
+				Payload string `json:"payload"`
+				Proxy   string `json:"proxy"`
+			} `json:"rules"`
+		}
+		if resp.StatusCode == 200 && json.NewDecoder(io.LimitReader(resp.Body, 16<<20)).Decode(&result) == nil && result.Rules != nil {
+			writeJSON(w, result)
+			return
+		}
+	}
+	writeAPIError(w, http.StatusBadGateway, httpx.CodeUpstreamError, "rules unavailable")
 }

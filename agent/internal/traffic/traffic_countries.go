@@ -52,6 +52,9 @@ type CountryStat struct {
 	Down   uint64 `json:"down,omitempty"`
 	Up     uint64 `json:"up,omitempty"`
 	Conns  uint64 `json:"conns"`
+	// Conns by route. Rows stored before the split existed only have the sum.
+	DirectConns uint64 `json:"directConns,omitempty"`
+	ProxyConns  uint64 `json:"proxyConns,omitempty"`
 }
 type CountryStats map[string]CountryStat
 
@@ -76,6 +79,8 @@ func (s *CountryStats) add(code string, value CountryStat) {
 	v.Down += value.Down
 	v.Up += value.Up
 	v.Conns += value.Conns
+	v.DirectConns += value.DirectConns
+	v.ProxyConns += value.ProxyConns
 	(*s)[code] = v
 }
 
@@ -140,30 +145,6 @@ func (r *countryResolver) lookupISO(ip netip.Addr) string {
 	return c
 }
 
-// extractFlagCountry decodes an explicit Unicode Regional Indicator flag pair
-// (e.g. "🇺🇸 US1 Reality" -> "US", "🇭🇰 香港 E0" -> "HK") into an ISO-3166-1 alpha-2 code.
-func extractFlagCountry(label string) string {
-	var prev rune
-	for _, r := range label {
-		if r >= 0x1F1E6 && r <= 0x1F1FF {
-			if prev >= 0x1F1E6 && prev <= 0x1F1FF {
-				c := string([]byte{byte('A' + (prev - 0x1F1E6)), byte('A' + (r - 0x1F1E6))})
-				switch c {
-				case "ZZ", "XX", "EU", "AP", "UN", "AC", "CP", "DG", "EA", "IC", "TA":
-					prev = 0
-					continue
-				default:
-					return c
-				}
-			}
-			prev = r
-		} else {
-			prev = 0
-		}
-	}
-	return ""
-}
-
 // inferDomainCountry resolves a factual destination ISO-2 country code from an
 // IP literal target, an explicit GeoIP(xx) rule, or unambiguous .cn / domestic
 // / regional POP metadata.
@@ -194,157 +175,27 @@ func inferDomainCountry(host, rule string, r *countryResolver) string {
 	return ""
 }
 
-// resolveConnectionCountry resolves the country for a live Mihomo connection when
-// DestinationIP GeoIP is absent (e.g. Fake-IP / remote-DNS proxy flows).
-// Priority: 1) real DestinationIP GeoIP, 2) explicit proxy exit flag ISO-2,
-// 3) factual domain / GeoIP rule metadata.
-func resolveConnectionCountry(conn LiveConnection, egress, host, ruleKey string, isProxy bool) string {
-	if conn.country != "" {
-		return conn.country
+// serverAddr picks the address that tells where the destination server is. With
+// fake-ip or remote DNS the core often has none. The address it dialled is the
+// server only for DIRECT; for a proxied connection it is the node.
+func serverAddr(conn LiveConnection, dst netip.Addr) netip.Addr {
+	if dst.IsValid() && !isFakeIP(dst.Unmap()) {
+		return dst
 	}
-	if isProxy {
-		if c := extractFlagCountry(egress); c != "" {
-			return c
-		}
-		for _, ch := range conn.Chains {
-			if c := extractFlagCountry(ch); c != "" {
-				return c
-			}
-		}
+	if class, _ := routeOf(conn.Chains); class != RouteClash {
+		return netip.Addr{}
 	}
-	return inferDomainCountry(host, ruleKey, nil)
+	remote := strings.TrimSpace(conn.Metadata.RemoteDestination)
+	if ap, err := netip.ParseAddrPort(remote); err == nil {
+		return ap.Addr()
+	}
+	addr, _ := netip.ParseAddr(strings.Trim(remote, "[]"))
+	return addr
 }
 
-type regionBackfillBucket struct {
-	down, up, total, conns uint64
-}
-
-func applyProportionalRegionBackfill(
-	regions *CountryStats,
-	budget uint64,
-	byCC map[string]regionBackfillBucket,
-	isProxy bool,
-) {
-	if budget == 0 || len(byCC) == 0 {
-		return
-	}
-	var sumTotal uint64
-	var topCC string
-	var topBytes uint64
-	for cc, b := range byCC {
-		sumTotal += b.total
-		if b.total > topBytes {
-			topBytes = b.total
-			topCC = cc
-		}
-	}
-	if sumTotal == 0 {
-		return
-	}
-	alloc := budget
-	if alloc > sumTotal {
-		alloc = sumTotal
-	}
-	scale := float64(alloc) / float64(sumTotal)
-	var distributed uint64
-	for cc, b := range byCC {
-		part := uint64(float64(b.total) * scale)
-		if part == 0 {
-			continue
-		}
-		dPart := uint64(float64(b.down) * scale)
-		uPart := uint64(float64(b.up) * scale)
-		cPart := uint64(float64(b.conns) * scale)
-		if cPart == 0 && b.conns > 0 {
-			cPart = 1
-		}
-		st := CountryStat{Down: dPart, Up: uPart, Conns: cPart}
-		if isProxy {
-			st.Proxy = part
-		} else {
-			st.Direct = part
-		}
-		regions.add(cc, st)
-		distributed += part
-	}
-	if alloc > distributed && topCC != "" {
-		rem := alloc - distributed
-		st := CountryStat{Down: rem}
-		if isProxy {
-			st.Proxy = rem
-		} else {
-			st.Direct = rem
-		}
-		regions.add(topCC, st)
-	}
-}
-
-// backfillRegionStats attributes unlocated proxy bytes (recorded under Fake-IP
-// before exit-flag attribution was enabled) from explicit exit-node flag codes,
-// and unlocated direct domain bytes from factual domain/rule metadata.
-func backfillRegionStats(
-	regions *CountryStats,
-	totalProxyBytes, totalDirectBytes uint64,
-	proxies map[string]*ProxyBucketStat,
-	unknownProxyDir map[string]uint64,
-	domains map[string]*DomainBucketStat,
-	resolver *countryResolver,
-) {
-	var knownProxy, knownDirect uint64
-	for _, st := range *regions {
-		knownProxy += st.Proxy
-		knownDirect += st.Direct
-	}
-	if totalProxyBytes > knownProxy && len(proxies) > 0 {
-		byCC := make(map[string]regionBackfillBucket, 8)
-		for egress, ps := range proxies {
-			if !ps.IsProxy {
-				continue
-			}
-			cc := extractFlagCountry(egress)
-			if cc == "" {
-				cc = extractFlagCountry(ps.Chain)
-			}
-			if cc == "" {
-				continue
-			}
-			extra := unknownProxyDir[egress]
-			tot := ps.Down + ps.Up + extra
-			if tot == 0 {
-				continue
-			}
-			cur := byCC[cc]
-			cur.down += ps.Down
-			cur.up += ps.Up
-			cur.total += tot
-			cur.conns += uint64(ps.Conns)
-			byCC[cc] = cur
-		}
-		applyProportionalRegionBackfill(regions, totalProxyBytes-knownProxy, byCC, true)
-	}
-	if totalDirectBytes > knownDirect && len(domains) > 0 {
-		byCC := make(map[string]regionBackfillBucket, 8)
-		for host, ds := range domains {
-			if ds.IsProxy || ds.Country != "" {
-				continue
-			}
-			cc := inferDomainCountry(host, ds.Rule, resolver)
-			if cc == "" {
-				continue
-			}
-			tot := ds.Down + ds.Up
-			if tot == 0 {
-				continue
-			}
-			cur := byCC[cc]
-			cur.down += ds.Down
-			cur.up += ds.Up
-			cur.total += tot
-			cur.conns += uint64(ds.Conns)
-			byCC[cc] = cur
-		}
-		applyProportionalRegionBackfill(regions, totalDirectBytes-knownDirect, byCC, false)
-	}
+// isFakeIP covers the usual IPv4 pool and the private range IPv6 pools are taken from.
+func isFakeIP(addr netip.Addr) bool {
+	return fakeIPPrefix.Contains(addr) || addr.Is6() && addr.IsPrivate()
 }
 
 func readCountryDB(path string) *countryResolver {

@@ -62,6 +62,7 @@ var (
 )
 
 type gatewayRoutesDeps interface {
+	CronWritesEnabled() bool
 	Confirmed(r *http.Request, op, target string) bool
 	RecordAudit(kind, level, summary string, fields map[string]string)
 	UCIMu() *sync.Mutex
@@ -72,6 +73,8 @@ type gatewayRoutesDeps interface {
 }
 
 type agentGatewayDeps struct{ a *Agent }
+
+func (d agentGatewayDeps) CronWritesEnabled() bool { return d.a.siteConfig().CronWrites }
 
 func (d agentGatewayDeps) Confirmed(r *http.Request, op, target string) bool {
 	return d.a.confirmed(r, op, target)

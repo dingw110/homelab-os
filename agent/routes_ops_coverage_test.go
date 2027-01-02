@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"homelab-agent/internal/config"
 	"homelab-agent/internal/safeops"
 	"net/http"
 	"net/http/httptest"
@@ -92,7 +93,12 @@ func TestRoutesOpsSystemServiceAndConfirm(t *testing.T) {
 		t.Fatalf("confirmed service stop: want 200, got %d (%s)", rec.Code, rec.Body.String())
 	}
 
-	// WAN reconnect confirmation enforcement + mocked exec + audit.
+	a.life.site = config.Default()
+	a.life.site.WANInterface = "USB"
+	if rec := doOpsJSONReq(mux, http.MethodPost, "/api/v1/system/wan-reconnect", "{}", client, ""); rec.Code != 403 {
+		t.Fatal(rec.Code)
+	}
+	a.life.site.WANReconnect = "ifup"
 	if rec := doOpsJSONReq(mux, http.MethodPost, "/api/v1/system/wan-reconnect", `{}`, client, ""); rec.Code != http.StatusPreconditionRequired {
 		t.Fatalf("unconfirmed wan-reconnect: want 428, got %d", rec.Code)
 	}
@@ -101,11 +107,17 @@ func TestRoutesOpsSystemServiceAndConfirm(t *testing.T) {
 		t.Fatalf("confirmed wan-reconnect: want 200, got %d (%s)", rec.Code, rec.Body.String())
 	}
 
+	a.life.site.WANInterface = "USB;id"
+	wanTok = issueOpsConfirm(t, a, "wan-reconnect", "wan", client)
+	if rec := doOpsJSONReq(mux, http.MethodPost, "/api/v1/system/wan-reconnect", `{}`, client, wanTok); rec.Code != http.StatusInternalServerError {
+		t.Fatal(rec.Code)
+	}
 	mu.Lock()
-	gotCalls := len(calls)
+	snapshot := append([][]string(nil), calls...)
+	gotCalls := len(snapshot)
 	mu.Unlock()
-	if gotCalls != 2 {
-		t.Fatalf("expected 2 mocked system calls, got %d: %+v", gotCalls, calls)
+	if gotCalls != 2 || len(snapshot[1]) != 2 || snapshot[1][0] != "ifup" || snapshot[1][1] != "USB" {
+		t.Fatalf("expected 2 mocked system calls, got %d: %+v", gotCalls, snapshot)
 	}
 
 	events := drainAudit(a)
@@ -115,11 +127,19 @@ func TestRoutesOpsSystemServiceAndConfirm(t *testing.T) {
 			sawSvc = true
 		}
 		if strings.Contains(ev.Summary, "执行 WAN 重新拨号") {
-			sawWan = true
+			sawWan = ev.Fields["interface"] == "USB"
 		}
 	}
 	if !sawSvc || !sawWan {
 		t.Fatalf("expected service and wan audit entries, got: %+v", events)
+	}
+
+	// Without a configured interface the detected uplink is redialled.
+	a.life.site.WANInterface = ""
+	a.cache.cachedWAN.Name = "USB2"
+	wanTok = issueOpsConfirm(t, a, "wan-reconnect", "wan", client)
+	if rec := doOpsJSONReq(mux, http.MethodPost, "/api/v1/system/wan-reconnect", `{}`, client, wanTok); rec.Code != http.StatusOK || calls[len(calls)-1][1] != "USB2" {
+		t.Fatal(rec.Code, calls)
 	}
 }
 

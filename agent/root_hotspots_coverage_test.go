@@ -83,6 +83,7 @@ func rhcNewAgent(t *testing.T, mihomoURL string) *Agent {
 	ctx, cancel := context.WithCancel(context.Background())
 	a := &Agent{
 		life: agentLifecycle{
+			site:       writableProxySite(),
 			cfg:        Config{DataDir: dir, StaticDir: staticDir, MihomoURL: mihomoURL, MihomoSecret: "lab-secret"},
 			ctx:        ctx,
 			cancel:     cancel,
@@ -2440,7 +2441,7 @@ func TestHotspot_CollectorsServicesClientsHostTelemetry(t *testing.T) {
 	rhcWriteStubBin(t, binDir, "tailscale", `cat <<'EOF'
 {"Version":"1.78.0","BackendState":"Running","Self":{"TailscaleIPs":["100.64.0.1"]},"Peer":{"a":{"Online":true,"CurAddr":"198.51.100.2:41641"},"b":{"Online":true,"CurAddr":""},"c":{"Online":false,"CurAddr":""}}}
 EOF`)
-	rhcWriteStubBin(t, binDir, "ubus", `echo '{"l3_device":"pppoe-wan"}'`)
+	rhcWriteStubBin(t, binDir, "ubus", `echo '{"interface":[{"interface":"wan","l3_device":"pppoe-wan"}]}'`)
 	rhcWriteStubBin(t, binDir, "uci", `
 if [ "$1" = "show" ] && [ "$2" = "sqm" ]; then
   printf "sqm.eth1=queue\nsqm.eth1.interface='pppoe-wan'\nsqm.eth1.enabled='1'\nsqm.eth1.download='500000'\nsqm.eth1.upload='100000'\nsqm.eth1.qdisc='cake'\n"
@@ -2544,7 +2545,7 @@ fi
 	a.clients.clientSparklines[store.CanonicalClientKey("02:00:00:00:00:60", "192.0.2.60")] = store.ClientSparkline{Rx: []float64{1.2}, Tx: []float64{0.4}}
 	list, ipNames, ipMacs, macV4 := buildClientsAndIPv4Maps(a, byMAC, best, apSnap, reach)
 	populateRouterLocalIPs(ipNames, "Lab Router")
-	applyIPv6NeighborsAndSwap(a, byMAC, ipNames, ipMacs, macV4, detectIPConflicts(byMAC, ipClaims))
+	applyIPv6NeighborsAndSwap(a, byMAC, ipNames, ipMacs, macV4, detectIPConflicts(byMAC, ipClaims), readLANv6())
 	if !a.clients.ipConflicts["192.0.2.60"] {
 		t.Fatalf("expected IP conflict detected for 192.0.2.60: %+v", a.clients.ipConflicts)
 	}
@@ -2576,7 +2577,6 @@ fi
 		t.Fatal("rounding/max helpers mismatch")
 	}
 	_, _ = readConntrackStats()
-	_, _ = a.cachedWANAddress()
 	_ = a.readSystem(10)
 
 	// --- telemetry.go ---

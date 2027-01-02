@@ -1,4 +1,5 @@
 {
+  "proxyReadOnly": true,
   "hostName": "HomeLab-Gateway",
   "routerLabel": "主路由本机",
   "gatewayIp": "192.0.2.1",

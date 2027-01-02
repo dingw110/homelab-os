@@ -1,5 +1,7 @@
+import { chassisModel } from "../../components/chassisModels.ts";
 import { tr, trServer } from "../../i18n/index.ts";
 import { formatClock } from "../../lib/format.ts";
+import { uplinkLabel, uplinkName } from "../../lib/uplink.ts";
 import { mainPath, mergeRates, observedHours, subscriptionOrder } from "../monitor.ts";
 import { setPrivateDomains } from "../appCategory.ts";
 import { setProxyView } from "../siteHints.ts";
@@ -64,19 +66,21 @@ export function mergeLiveTelemetry(
 
   const wanOnline = sys.wanOnline === true;
   const wanIpStr = typeof sys.wanIp === "string" && sys.wanIp ? sys.wanIp : undefined;
-  const protocol = cleanStr(sys.wanProto);
-  const protocolLabel = protocol === "pppoe" ? "PPPoE" : protocol.toUpperCase();
-  const uplink = protocolLabel ? `WAN (${protocolLabel})` : "WAN";
-  const publicState = wanOnline ? uplink : tr("WAN 未连接");
-  const wanLabel = wanOnline && wanIpStr ? `${uplink} / ${wanIpStr}` : publicState;
+  const uplink = uplinkName(sys);
+  const publicState = wanOnline ? uplinkLabel(sys) : tr("{0} 未连接", uplink);
 
   const tailscaleRaw =
     live?.tailscale && typeof live.tailscale === "object" && !Array.isArray(live.tailscale)
       ? live.tailscale
       : undefined;
 
+  const chassis = chassisModel(sys.deviceModel ?? base.router.deviceModel);
   const nextRouterRaw = {
     ...base.router,
+    deviceModel: chassis.id,
+    model: chassis.name,
+    cpuModel: chassis.id === "h5000m" ? "—" : base.router.cpuModel,
+    fanPwmPercent: finiteNum(sys.fanPwmPercent),
     osVersion: (typeof sys.osVersion === "string" && sys.osVersion) || base.router.osVersion,
     kernelVersion:
       typeof sys.kernelVersion === "string" && sys.kernelVersion
@@ -106,7 +110,8 @@ export function mergeLiveTelemetry(
     carrierHopMs: finiteNum(sys.wanHopMs),
     wanIp: wanIpStr,
     wanAddress: wanIpStr ? sys.wanAddress : undefined,
-    ispName: wanLabel,
+    uplinkName: uplink,
+    ispName: publicState,
     ispDisplay: typeof sys.wanIsp === "string" && sys.wanIsp ? sys.wanIsp : undefined,
     ispAsn: typeof sys.wanAsn === "string" && sys.wanAsn ? sys.wanAsn : undefined,
     ispCarrierId: sys.wanCarrierId || undefined,
@@ -314,6 +319,7 @@ export function mergeLiveTelemetry(
   }
 
   // Real live flows from Mihomo /connections (mapped to real client names + real byte-delta Mbps)
+  const clientByMac = new Map(nextClients.map(c => [c.mac.toUpperCase(), c]));
   const clientByIP = new Map(nextClients.map((c) => [c.ip, c]));
   const prevFlowById = new Map(base.flows.map((flow) => [flow.id, flow]));
   const prevBytesById = flowBytesByList.get(base.flows);
@@ -328,20 +334,24 @@ export function mergeLiveTelemetry(
   for (const f of rawFlows) {
     if (!f || typeof f !== "object" || typeof f.id !== "string" || !f.id) continue;
     const sourceIp = typeof f.sourceIp === "string" ? f.sourceIp : "";
-    const cli = sourceIp ? clientByIP.get(sourceIp) : undefined;
-    const fExtra = f as { dest?: unknown; chain?: unknown };
-    const host = typeof f.host === "string" ? f.host : typeof fExtra.dest === "string" ? fExtra.dest : "";
+    const cli = (f.sourceMac ? clientByMac.get(f.sourceMac.toUpperCase()) : undefined) ?? (sourceIp ? clientByIP.get(sourceIp) : undefined);
+    const host = typeof f.host === "string" ? f.host : typeof f.dest === "string" ? f.dest : "";
     const egress =
-      typeof f.egress === "string" ? f.egress : typeof fExtra.chain === "string" ? fExtra.chain : "";
+      typeof f.egress === "string" ? f.egress : typeof f.chain === "string" ? f.chain : "";
     const rule = typeof f.rule === "string" ? f.rule : "";
-    const rulePayload = typeof f.rulePayload === "string" ? f.rulePayload : "";
+    // The agent labels kernel-forwarded flows in Chinese. A payload from the user's own rules stays as it is.
+    const rulePayload =
+      f.rulePayload === "内核直连" ? tr("绕过 OpenClash（内核转发）")
+      : f.rulePayload === "来源未确定" ? tr("来源未确定")
+      : typeof f.rulePayload === "string" ? f.rulePayload : "";
+    const undetermined = egress === "UNKNOWN";
+    const blocked = egress === "REJECT" || egress === "REJECT-DROP";
     const portNum = finiteNum(f.port);
     const dlMb = finiteNum(f.downloadMb);
     const ulMb = finiteNum(f.uploadMb);
     const hasValidBytes = dlMb !== undefined && dlMb >= 0 && ulMb !== undefined && ulMb >= 0;
     const totalMbRaw = hasValidBytes ? dlMb + ulMb : undefined;
-    const totalMb = totalMbRaw !== undefined ? Number(totalMbRaw.toFixed(2)) : 0;
-    const currBytes = totalMbRaw !== undefined ? totalMbRaw * BYTES_PER_MIB : undefined;
+    const currBytes = finiteNum(f.totalBytes) ?? (totalMbRaw !== undefined ? totalMbRaw * BYTES_PER_MIB : undefined);
 
     const prevFlow = prevFlowById.get(f.id);
     const prevBytes = prevBytesById?.get(f.id);
@@ -370,10 +380,11 @@ export function mergeLiveTelemetry(
       protocol: typeof f.network === "string" && f.network.toUpperCase() === "UDP" ? "QUIC/UDP" : "TCP/TLS",
       appId: "globe",
       ruleMatched: rulePayload ? `${rule}(${rulePayload})` : rule,
-      action: egress === "REJECT" ? "block" : f.isProxy ? "proxy" : "allow",
-      egress,
+      action: undetermined ? "unknown" : blocked ? "block" : f.isProxy ? "proxy" : "allow",
+      egress: undetermined ? tr("未确定") : egress,
       rateMbps,
-      totalMb,
+      chain: f.chain,
+      totalBytes: currBytes,
     };
     nextFlowsRaw.push(nextFlow);
   }
@@ -411,11 +422,13 @@ export function mergeLiveTelemetry(
   for (const rp of rawRuleProviders) {
     if (!rp || typeof rp !== "object" || typeof rp.name !== "string" || !rp.name) continue;
     const ruleCount = finiteNum(rp.ruleCount);
+    const behavior = rp.behavior?.toLowerCase();
+    const vehicle = rp.vehicleType?.toLowerCase();
     nextRuleProvidersRaw.push({
       id: rp.name,
       name: rp.name,
-      behavior: rp.behavior === "ipcidr" || rp.behavior === "classical" ? rp.behavior : "domain",
-      target: "Nikki",
+      behavior: behavior === "ipcidr" || behavior === "classical" || behavior === "domain" ? behavior : undefined,
+      sourceLabel: [vehicle === "http" ? "HTTP" : vehicle === "file" ? "File" : rp.vehicleType, rp.sourceHost, rp.format].filter(Boolean).join(" / "),
       ruleCount: ruleCount !== undefined ? ruleCount : 0,
       hits: 0,
       trafficGb: 0,
@@ -446,7 +459,13 @@ export function mergeLiveTelemetry(
         proxyRatePending: mihomoRaw.proxyRatePending,
         memorySource: typeof mihomoRaw.memorySource === "string" ? mihomoRaw.memorySource : undefined,
         mode: mMode,
-        tunStack: "Nikki / tproxy",
+        core: mihomoRaw.core || "mihomo",
+        tunStack: mihomoRaw.tunStack?.trim() || undefined,
+        mihomoConnections: finiteNum(mihomoRaw.mihomoConnections),
+        undeterminedConnections: finiteNum(mihomoRaw.undeterminedConnections),
+        processBytes: finiteNum(mihomoRaw.processBytes),
+        proxyBytes: finiteNum(mihomoRaw.proxyBytes),
+        directBytes: finiteNum(mihomoRaw.directBytes),
         memoryMb: finiteNum(mihomoRaw.memoryMb),
         activeConnections: finiteNum(mihomoRaw.connections),
         proxyTrafficGb: finiteNum(mihomoRaw.proxyTrafficGb),
@@ -456,12 +475,11 @@ export function mergeLiveTelemetry(
       }
     : {
         online: false,
-        version: tr("未启动 (Nikki 已停止)"),
+        version: tr("离线"),
         path: base.mihomo.path.length === 0 ? base.mihomo.path : [],
         proxyRates: base.mihomo.proxyRates.length === 0 ? base.mihomo.proxyRates : [],
         rates: mergeRates(base.mihomo.rates, mihomoRaw?.rates),
         mode: "direct" as MihomoMode,
-        tunStack: tr("底座直连"),
         memoryMb: undefined,
         activeConnections: finiteNum(mihomoRaw?.connections),
         proxyTrafficGb: undefined,
@@ -593,6 +611,8 @@ export function mergeLiveTelemetry(
 
   return {
     ...base,
+    proxyReadOnly: live.proxyReadOnly !== false,
+    proxyDelayTest: live.proxyDelayTest === "leaf" ? "leaf" : "off",
     freshness: "live",
     flowsFreshness,
     activeApps: nextActiveApps,

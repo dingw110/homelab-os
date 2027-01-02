@@ -22,10 +22,12 @@ func (h statusRoutes) register(mux *http.ServeMux) {
 
 func (h statusRoutes) handleHealth(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, map[string]any{
-		"ok":      true,
-		"mode":    "live",
-		"host":    h.a.siteConfig().HostDisplayName(),
-		"version": AgentVersion,
+		"ok":             true,
+		"mode":           "live",
+		"proxyDelayTest": h.a.siteConfig().ProxyDelayTest,
+		"proxyReadOnly":  h.a.siteConfig().IsProxyReadOnly(),
+		"host":           h.a.siteConfig().HostDisplayName(),
+		"version":        AgentVersion,
 	})
 }
 

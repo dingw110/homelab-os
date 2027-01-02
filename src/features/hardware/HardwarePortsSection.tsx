@@ -1,8 +1,12 @@
+import { chassisIllustration } from "./chassisRegistry";
 import { tr } from "../../i18n/index.ts";
 import { useState } from "react";
-import type { EthernetPort, FanTelemetry, NetworkSnapshot } from "../../types/network";
+import type { EthernetPort, NetworkSnapshot } from "../../types/network";
+import { CellularSignalIcon } from "./CellularSignalIcon";
+import { isCellularPort } from "./cellularSignal";
+import type { ModemStatus } from "./RouterStatus";
 import { DeviceIcon } from "../../components/DeviceIcon";
-import { N150Chassis, type Perspective } from "../../components/N150Chassis";
+import { type Perspective } from "../../components/N150Chassis";
 import { FrontInspector, FrontPorts } from "../../components/N150ChassisTwin";
 import {
   DualAreaChart,
@@ -29,6 +33,14 @@ function PortPeerIcon({ port, size }: { port: EthernetPort; size: number }) {
   return <DeviceIcon ip={ip} name={portPeerName(port)} size={size} />;
 }
 
+/** A socket, or the signal bars for the cellular uplink, which has none. */
+function PortGlyph({ port, modem, selected }: { port: EthernetPort; modem?: ModemStatus; selected: boolean }) {
+  const up = port.status !== "down";
+  return isCellularPort(port.id)
+    ? <CellularSignalIcon up={up} modem={modem} selected={selected} />
+    : <PortSocketSvg up={up} speedMbps={port.speedMbps} selected={selected} />;
+}
+
 export function PortRates({ port }: { port: EthernetPort }) {
   const { up, down } = portDirections(port.role, port.rxMbps, port.txMbps);
   if (port.ratesValid === false) return <>—</>;
@@ -42,18 +54,21 @@ export function PortRates({ port }: { port: EthernetPort }) {
 
 export function HardwarePortsSection({
   snap,
+  modem,
+  modemStale,
   ports,
   activePort,
   activePortChart,
-  fan,
   compact,
   onSelectPort,
 }: {
   snap: NetworkSnapshot;
+  modem?: ModemStatus;
+  /** The last modem read failed: keep the module, drop its readings. */
+  modemStale: boolean;
   ports: EthernetPort[];
   activePort: EthernetPort | undefined;
   activePortChart: { down: number[]; up: number[]; labels?: string[]; hasHistory: boolean };
-  fan: FanTelemetry | undefined;
   compact: boolean;
   onSelectPort: (id: string) => void;
 }) {
@@ -61,6 +76,10 @@ export function HardwarePortsSection({
   const [chassisManual, setChassisManual] = useState(false);
   const [selectedFrontPort, setSelectedFrontPort] = useState<string>("HDMI");
 
+  const { model, Stage } = chassisIllustration(snap.router.deviceModel);
+  const liveModem = modemStale ? undefined : modem;
+  // The cellular uplink joins the sockets in one row. More than six columns do not fit a phone.
+  const columns = Math.max(model.ports.length, Math.min(ports.length, 6));
   const peakUp = activePortChart.up.length > 0 ? Math.max(...activePortChart.up) : 0;
   const peakDown = activePortChart.down.length > 0 ? Math.max(...activePortChart.down) : 0;
   const chartLabels =
@@ -73,34 +92,31 @@ export function HardwarePortsSection({
       {!compact && (
         <div className="flex flex-col gap-0.5">
           <span className="whitespace-nowrap text-[length:var(--u5-fs-md)] font-semibold text-[var(--u5-ink)]">
-            BKHD H31XF-N150
+            {model.name}
           </span>
           <div className="u5-mono truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-            {snap.router.cpuModel} / {snap.router.osVersion}
+            {snap.router.cpuModel !== "—" && `${snap.router.cpuModel} / `}{snap.router.osVersion}
           </div>
         </div>
       )}
 
-      <div className="u5-n150-stage relative flex h-[210px] w-full items-center justify-center overflow-hidden sm:h-[250px] lg:h-[260px] [&_.bk-drawing]:!my-0 [&_.bk-drawing]:shrink-0">
-        <N150Chassis
-          view={chassisView}
-          manual={chassisManual}
-          artPrefix="hw-front"
-          onCamera={(v, m) => {
-            setChassisView(v);
-            setChassisManual(m);
-          }}
-          select={(id) => {
-            const hit = ports.find((p) => p.id.toLowerCase() === id.toLowerCase());
-            if (hit) onSelectPort(hit.id);
-            else setSelectedFrontPort(id);
-          }}
-          ports={ports}
-          io={snap.router.hardwareIo}
-          online={true}
-          rpm={fan?.rpm ?? snap.router.fanRpm}
-        />
-      </div>
+      <Stage
+        router={snap.router}
+        modem={modem}
+        stale={modemStale}
+        ports={ports}
+        view={chassisView}
+        manual={chassisManual}
+        onCamera={(v, m) => {
+          setChassisView(v);
+          setChassisManual(m);
+        }}
+        onSelect={(id) => {
+          const hit = ports.find((p) => p.id.toLowerCase() === id.toLowerCase());
+          if (hit) onSelectPort(hit.id);
+          else setSelectedFrontPort(id);
+        }}
+      />
 
       <div className="flex flex-col gap-2">
         {chassisView === "front" ? (
@@ -113,7 +129,7 @@ export function HardwarePortsSection({
             />
           </div>
         ) : (
-          <div className="grid min-h-[84px] w-full grid-cols-6 items-center gap-1.5 lg:hidden" role="group" aria-label={tr("背面 6 口 2.5G 物理网口")}>
+          <div className="grid min-h-[84px] w-full items-center gap-1.5 lg:hidden" role="group" aria-label={model.id === "n150" ? tr("背面 6 口 2.5G 物理网口") : model.name} style={{ gridTemplateColumns: `repeat(${columns},minmax(0,1fr))` }}>
             {ports.map((p) => {
               const isSelected = activePort?.id === p.id;
               const up = p.status !== "down";
@@ -134,13 +150,13 @@ export function HardwarePortsSection({
                   >
                     {p.id}
                   </span>
-                  <PortSocketSvg up={up} speedMbps={p.speedMbps} selected={isSelected} />
+                  <PortGlyph port={p} modem={liveModem} selected={isSelected} />
                   <span
                     className={`u5-mono text-[length:var(--u5-fs-xs)] font-medium leading-none ${
                       up ? "text-[var(--u5-ink)]" : "text-[var(--u5-ink-3)]"
                     }`}
                   >
-                    {p.status === "up-2.5g" ? "2.5G" : p.status === "up-1g" ? "1G" : tr("未连接##网口")}
+                    {p.status === "up-2.5g" ? "2.5G" : p.status === "up-1g" ? "1G" : p.status === "up" ? tr("已连接") : tr("未连接##网口")}
                   </span>
                 </button>
               );
@@ -158,7 +174,7 @@ export function HardwarePortsSection({
               <div className="flex w-full items-center justify-between gap-3">
                 <div className="flex min-w-0 items-center gap-2.5">
                   <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--u5-r-ctrl)] bg-[var(--u5-subtle)]">
-                    <PortSocketSvg up={activePort.status !== "down"} speedMbps={activePort.speedMbps} selected={true} />
+                    <PortGlyph port={activePort} modem={liveModem} selected />
                   </span>
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 text-[length:var(--u5-fs-md)] font-semibold text-[var(--u5-ink)]">
@@ -170,7 +186,7 @@ export function HardwarePortsSection({
                         activePort.status !== "down" ? "text-[var(--u5-ink-2)]" : "text-[var(--u5-ink-3)]"
                       }`}
                     >
-                      {activePort.status === "up-2.5g" ? "2.5 GbE" : activePort.status === "up-1g" ? "GbE" : tr("未连接")}
+                      {activePort.status === "up-2.5g" ? "2.5 GbE" : activePort.status === "up-1g" ? "GbE" : activePort.status === "up" ? tr("已连接") : tr("未连接")}
                     </div>
                   </div>
                 </div>
@@ -243,12 +259,14 @@ export function HardwarePortsSection({
 
 export function PortLinkTableSection({
   snap,
+  modem,
   ports,
   activePort,
   compact,
   onSelectPort,
 }: {
   snap: NetworkSnapshot;
+  modem?: ModemStatus;
   ports: EthernetPort[];
   activePort: EthernetPort | undefined;
   compact: boolean;
@@ -307,7 +325,14 @@ export function PortLinkTableSection({
                 onClick={() => onSelectPort(p.id)}
                 className={`cursor-pointer ${activePort?.id === p.id ? "bg-[var(--u5-blue-soft)]/50" : ""}`}
               >
-                <td className="u5-mono font-semibold uppercase">{p.id}</td>
+                <td className="u5-mono font-semibold uppercase">
+                  {isCellularPort(p.id) ? (
+                    <span className="flex items-center gap-1.5">
+                      {p.id}
+                      <PortGlyph port={p} modem={modem} selected={activePort?.id === p.id} />
+                    </span>
+                  ) : p.id}
+                </td>
                 <td className="w-full">
                   <div className="flex items-center gap-1.5">
                     <span className="font-medium text-[var(--u5-ink)]">{p.role}</span>
@@ -323,7 +348,7 @@ export function PortLinkTableSection({
                   ) : p.status === "up-1g" ? (
                     <span className="text-[var(--u5-ink)]">1G Full</span>
                   ) : (
-                    <span className="text-[var(--u5-ink-3)]">{tr("未连接")}</span>
+                    <span className="text-[var(--u5-ink-3)]">{p.status === "up" ? tr("已连接") : tr("未连接")}</span>
                   )}
                 </td>
                 <td className="u5-mono text-right [&>span]:inline-block [&>span]:min-w-[4.5em]">

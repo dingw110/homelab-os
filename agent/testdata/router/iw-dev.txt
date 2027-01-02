@@ -1,0 +1,32 @@
+phy#1
+	Interface phy1-sta0
+		ifindex 12
+		wdev 0x100000002
+		addr 02:00:00:00:00:02
+		type managed
+		txpower 22.00 dBm
+		4addr: on
+	Interface phy1-ap0
+		ifindex 6
+		wdev 0x100000001
+		addr 02:00:00:00:00:03
+		ssid example-ssid-1
+		type AP
+		channel 149 (5745 MHz), width: 80 MHz, center1: 5775 MHz
+		txpower 22.00 dBm
+phy#0
+	Interface phy0-sta0
+		ifindex 11
+		wdev 0x2
+		addr 02:00:00:00:00:04
+		type managed
+		txpower 23.00 dBm
+		4addr: on
+	Interface phy0-ap0
+		ifindex 5
+		wdev 0x1
+		addr 02:00:00:00:00:05
+		ssid example-ssid-1
+		type AP
+		channel 6 (2437 MHz), width: 20 MHz, center1: 2437 MHz
+		txpower 23.00 dBm

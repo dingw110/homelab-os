@@ -1,10 +1,13 @@
 package config
 
 import (
+	"bytes"
+	"log"
 	"net"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -357,5 +360,23 @@ func TestSwitchesKeepEveryBranchReachable(t *testing.T) {
 	}
 	if ap, _ := cfg.APByMAC("02:00:00:00:00:01"); ap.Switch != "sw-b" {
 		t.Fatalf("lookup copy lost the switch: %+v", ap)
+	}
+}
+
+func TestModemConfigDiagnostics(t *testing.T) {
+	var output bytes.Buffer
+	defer log.SetOutput(log.Writer())
+	log.SetOutput(&output)
+	for field, m := range map[string]ModemConfig{
+		"modem.backend": {Backend: "private-test", Section: "demo"},
+		"modem.section": {Backend: "qmodem", Section: "private-test/"},
+	} {
+		output.Reset()
+		cfg := Default()
+		cfg.Modem = &m
+		cfg.Normalize()
+		if cfg.Modem != nil || !strings.Contains(output.String(), field) || strings.Contains(output.String(), "private-test") {
+			t.Fatalf("invalid or unsafe diagnostic for %s", field)
+		}
 	}
 }

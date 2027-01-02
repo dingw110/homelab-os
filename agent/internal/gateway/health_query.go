@@ -141,7 +141,8 @@ func (h *HealthHistory) Series(now time.Time, window string, tc *traffic.Collect
 				b = tc.Current
 			}
 			if b != nil {
-				accs[i].Add(HealthHour{HasTraffic: true, ProxyDown: b.ProxyDown, ProxyUp: b.ProxyUp, DirectDown: b.DirectDown, DirectUp: b.DirectUp, NewConns: b.Conns})
+				down, up := b.NonProxy()
+				accs[i].Add(HealthHour{HasTraffic: true, ProxyDown: b.ProxyDown, ProxyUp: b.ProxyUp, DirectDown: down, DirectUp: up, NewConns: b.Conns})
 			}
 		}
 		tc.Mu.RUnlock()

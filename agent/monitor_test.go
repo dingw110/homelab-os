@@ -266,8 +266,8 @@ func TestProxyGraphOnlyCountsObservedProxyDeltas(t *testing.T) {
 		t.Fatal("included direct, rejected or estimated bytes", p, one.Rates[0])
 	}
 	if len(tc.rates) != 1 || tc.rates[0].ProxyDownBps < 3800 || tc.rates[0].ProxyDownBps > 4300 ||
-		one.ProxyRateMbps < .038 || one.ProxyRateMbps > .045 || tc.current.ProxyDown <= 8600 {
-		t.Fatal("live proxy and minute accounting must remain separate", tc.rates, one.ProxyRateMbps, tc.current.ProxyDown)
+		one.ProxyRateMbps < .038 || one.ProxyRateMbps > .045 || tc.current.ProxyDown != 8600 {
+		t.Fatal("proxy accounting must hold observed proxy bytes only", tc.rates, one.ProxyRateMbps, tc.current.ProxyDown)
 	}
 	// Explicit direct deltas are exactly 220000 / 5200 bytes. Inferring a
 	// direct route for empty or rejected chains would change both ratios.
@@ -276,7 +276,11 @@ func TestProxyGraphOnlyCountsObservedProxyDeltas(t *testing.T) {
 		point.DirectDownBps < 100000 || point.DirectDownBps > 110000 || one.DirectRateMbps > .901 {
 		t.Fatal("unassigned or rejected bytes counted as live DIRECT", point, one.DirectRateMbps)
 	}
-	if tc.current.DirectDown+tc.current.ProxyDown != 2000000 || tc.current.DirectUp+tc.current.ProxyUp != 2000000 {
+	if tc.current.DirectDown != 220000 || tc.current.DirectUp != 5200 {
+		t.Fatal("direct accounting took bytes of another route", tc.current.DirectDown, tc.current.DirectUp)
+	}
+	down, up := tc.current.NonProxy()
+	if down+tc.current.ProxyDown != 2000000 || up+tc.current.ProxyUp != 2000000 {
 		t.Fatal("live classification changed accounting totals")
 	}
 	idle := poll()

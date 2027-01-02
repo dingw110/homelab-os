@@ -280,6 +280,7 @@ func migrateTrafficMinuteSegments(ctx context.Context, db *store.Store, segDir s
 			cBatch []store.ClientTrafficRow
 			fBatch []store.TrafficFlowRow
 			gBatch []store.CountryTrafficRow
+			dBatch []store.TrafficDimRow
 		)
 		for sc.Scan() {
 			if ctx.Err() != nil {
@@ -294,15 +295,14 @@ func migrateTrafficMinuteSegments(ctx context.Context, db *store.Store, segDir s
 			cBatch = append(cBatch, cs...)
 			fBatch = append(fBatch, fs...)
 			gBatch = append(gBatch, gs...)
+			dBatch = append(dBatch, minuteDims(&bk)...)
 			if len(cBatch) >= 200 || len(fBatch) >= 800 {
-				_ = db.UpsertTrafficBatch(ctx, cBatch, fBatch, gBatch)
-				cBatch, fBatch, gBatch = cBatch[:0], fBatch[:0], gBatch[:0]
+				_ = db.UpsertTrafficBatch(ctx, cBatch, fBatch, gBatch, dBatch...)
+				cBatch, fBatch, gBatch, dBatch = cBatch[:0], fBatch[:0], gBatch[:0], dBatch[:0]
 			}
 		}
 		_ = f.Close()
-		if len(cBatch) > 0 || len(fBatch) > 0 || len(gBatch) > 0 {
-			_ = db.UpsertTrafficBatch(ctx, cBatch, fBatch, gBatch)
-		}
+		_ = db.UpsertTrafficBatch(ctx, cBatch, fBatch, gBatch, dBatch...)
 	}
 }
 
@@ -354,11 +354,15 @@ func migrateTrafficHourlyArchives(ctx context.Context, db *store.Store, hourlyDi
 		var (
 			cBatch []store.ClientTrafficRow
 			fBatch []store.TrafficFlowRow
+			gBatch []store.CountryTrafficRow
+			dBatch []store.TrafficDimRow
 		)
 		for _, hr := range dayFile.Hours {
 			if hr.HourUnix < cutoff90d {
 				continue
 			}
+			gBatch = append(gBatch, countryRows(store.GranularityHour, hr.HourUnix, hr.Countries)...)
+			dBatch = append(dBatch, networkSums{hr.Classes, hr.Rules, hr.Proxies}.dimRows(store.GranularityHour, hr.HourUnix)...)
 			for rawKey, cr := range hr.Clients {
 				if rawKey == "" {
 					continue
@@ -373,6 +377,8 @@ func migrateTrafficHourlyArchives(ctx context.Context, db *store.Store, hourlyDi
 					ProxyUp:     cr.ProxyUp,
 					DirectDown:  cr.DirectDown,
 					DirectUp:    cr.DirectUp,
+					OtherDown:   cr.OtherDown,
+					OtherUp:     cr.OtherUp,
 					Conns:       cr.Conns,
 					TCPConns:    cr.TCPConns,
 					UDPConns:    cr.UDPConns,
@@ -389,6 +395,7 @@ func migrateTrafficHourlyArchives(ctx context.Context, db *store.Store, hourlyDi
 						Domain:      dom.Host,
 						Proxy:       dom.Egress,
 						IsProxy:     dom.IsProxy,
+						Mixed:       dom.Mixed,
 						DownBytes:   dom.Down,
 						UpBytes:     dom.Up,
 						Conns:       dom.Conns,
@@ -396,9 +403,7 @@ func migrateTrafficHourlyArchives(ctx context.Context, db *store.Store, hourlyDi
 				}
 			}
 		}
-		if len(cBatch) > 0 || len(fBatch) > 0 {
-			_ = db.UpsertTrafficBatch(ctx, cBatch, fBatch, nil)
-		}
+		_ = db.UpsertTrafficBatch(ctx, cBatch, fBatch, gBatch, dBatch...)
 		_ = db.SetKV(ctx, "migration:last_hourly_day_v2", day, 0)
 	}
 }
