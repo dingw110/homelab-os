@@ -14,7 +14,7 @@ export const n150 = {
 export const h5000m = {
   id: "h5000m",
   name: "Hiveton H5000M",
-  boardPanels: false,
+  boardPanels: true,
   modemBay: true,
   view: { width: 420, height: 324 },
   power: { x: 356, y: 285 },
